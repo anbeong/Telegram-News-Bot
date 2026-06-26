@@ -1,0 +1,141 @@
+"""
+Configuration module for the Telegram News Bot.
+Loads environment variables and provides typed configuration dataclass.
+Supports Gemini and DeepSeek LLM providers.
+"""
+
+import os
+from dataclasses import dataclass, field
+from typing import List
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+@dataclass
+class Config:
+    """Central configuration loaded from environment variables."""
+
+    # ── Telegram ──────────────────────────────────────────────────────────
+    telegram_bot_token: str = ""
+    telegram_channel_id: str = ""
+
+    # ── LLM Provider ─────────────────────────────────────────────────────
+    llm_provider: str = "gemini"  # "gemini" or "deepseek"
+
+    # ── Google Gemini ─────────────────────────────────────────────────────
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.0-flash"
+
+    # ── DeepSeek ──────────────────────────────────────────────────────────
+    deepseek_api_key: str = ""
+    deepseek_model: str = "deepseek-chat"
+    deepseek_base_url: str = "https://api.deepseek.com"
+
+    # ── Finnhub (optional) ────────────────────────────────────────────────
+    finnhub_api_key: str = ""
+
+    # ── RSS Feeds ─────────────────────────────────────────────────────────
+    rss_feeds: List[str] = field(default_factory=list)
+
+    # ── Scheduling ────────────────────────────────────────────────────────
+    morning_digest_hour: int = 9     # UTC
+    evening_digest_hour: int = 21    # UTC
+    fetch_interval_minutes: int = 15
+
+    # ── AI Processing ─────────────────────────────────────────────────────
+    min_impact_level: str = "Medium"
+    similarity_threshold: float = 0.85
+    summary_min_words: int = 100
+    summary_max_words: int = 180
+
+    # ── Database ──────────────────────────────────────────────────────────
+    db_path: str = "news_bot.db"
+    article_retention_days: int = 7
+
+    # ── Defaults ──────────────────────────────────────────────────────────
+    default_rss_feeds: List[str] = field(default_factory=lambda: [
+        "https://www.coindesk.com/arc/outboundfeeds/rss/",
+        "https://cointelegraph.com/rss",
+        "https://bitcoinmagazine.com/feed",
+        "https://cryptoslate.com/feed/",
+        "https://www.theblock.co/rss.xml",
+        "https://www.forexlive.com/feed/news",
+        "https://www.kitco.com/news/rss",
+    ])
+
+    # ── Finnhub Categories ────────────────────────────────────────────────
+    finnhub_categories: List[str] = field(default_factory=lambda: [
+        "crypto", "forex", "merger",
+    ])
+
+    def __post_init__(self):
+        """Load values from environment, falling back to defaults."""
+        self.telegram_bot_token = os.getenv("TELEGRAM_BOT_TOKEN", self.telegram_bot_token)
+        self.telegram_channel_id = os.getenv("TELEGRAM_CHANNEL_ID", self.telegram_channel_id)
+
+        # LLM Provider
+        self.llm_provider = os.getenv("LLM_PROVIDER", self.llm_provider).lower()
+
+        # Gemini
+        self.gemini_api_key = os.getenv("GEMINI_API_KEY", self.gemini_api_key)
+        self.gemini_model = os.getenv("GEMINI_MODEL", self.gemini_model)
+
+        # DeepSeek
+        self.deepseek_api_key = os.getenv("DEEPSEEK_API_KEY", self.deepseek_api_key)
+        self.deepseek_model = os.getenv("DEEPSEEK_MODEL", self.deepseek_model)
+        self.deepseek_base_url = os.getenv("DEEPSEEK_BASE_URL", self.deepseek_base_url)
+
+        # Finnhub
+        self.finnhub_api_key = os.getenv("FINNHUB_API_KEY", self.finnhub_api_key)
+
+        # RSS feeds: from env (comma-separated) or defaults
+        rss_env = os.getenv("RSS_FEEDS", "")
+        if rss_env:
+            self.rss_feeds = [url.strip() for url in rss_env.split(",") if url.strip()]
+        else:
+            self.rss_feeds = list(self.default_rss_feeds)
+
+        # Scheduling
+        self.morning_digest_hour = int(os.getenv("MORNING_DIGEST_HOUR", self.morning_digest_hour))
+        self.evening_digest_hour = int(os.getenv("EVENING_DIGEST_HOUR", self.evening_digest_hour))
+        self.fetch_interval_minutes = int(os.getenv("FETCH_INTERVAL_MINUTES", self.fetch_interval_minutes))
+
+        # AI
+        self.min_impact_level = os.getenv("MIN_IMPACT_LEVEL", self.min_impact_level)
+        self.similarity_threshold = float(os.getenv("SIMILARITY_THRESHOLD", self.similarity_threshold))
+        self.summary_min_words = int(os.getenv("SUMMARY_MIN_WORDS", self.summary_min_words))
+        self.summary_max_words = int(os.getenv("SUMMARY_MAX_WORDS", self.summary_max_words))
+
+        # Database
+        self.db_path = os.getenv("DB_PATH", self.db_path)
+        self.article_retention_days = int(os.getenv("ARTICLE_RETENTION_DAYS", self.article_retention_days))
+
+    @property
+    def active_llm_key(self) -> str:
+        """Get the API key for the active LLM provider."""
+        if self.llm_provider == "deepseek":
+            return self.deepseek_api_key
+        return self.gemini_api_key
+
+    def validate(self) -> List[str]:
+        """Return a list of configuration errors (empty if valid)."""
+        errors = []
+        if not self.telegram_bot_token:
+            errors.append("TELEGRAM_BOT_TOKEN is required")
+
+        # Validate active LLM provider
+        if self.llm_provider == "deepseek":
+            if not self.deepseek_api_key:
+                errors.append("DEEPSEEK_API_KEY is required when LLM_PROVIDER=deepseek")
+        else:
+            if not self.gemini_api_key:
+                errors.append("GEMINI_API_KEY is required when LLM_PROVIDER=gemini")
+
+        if not self.rss_feeds:
+            errors.append("At least one RSS feed URL is required")
+        return errors
+
+
+# Singleton config instance
+config = Config()
