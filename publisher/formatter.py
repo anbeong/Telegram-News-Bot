@@ -222,6 +222,37 @@ class MessageFormatter:
         return header + body
 
     @staticmethod
+    def format_trading_signal(signal: dict) -> str:
+        """Format a trading signal for Telegram in Khmer."""
+        pair = _escape_html(signal.get("pair", "Unknown"))
+        bias = signal.get("bias", "Neutral").capitalize()
+        entry = _escape_html(str(signal.get("entry", "N/A")))
+        sl = _escape_html(str(signal.get("stop_loss", "N/A")))
+        tp = _escape_html(str(signal.get("take_profit", "N/A")))
+        reasoning = _escape_html(signal.get("reasoning", ""))
+
+        bias_map = {
+            "Bullish": "🟢 កើនឡើង (Long)",
+            "Bearish": "🔴 ធ្លាក់ចុះ (Short)",
+            "Neutral": "⚪ អព្យាក្រឹត (Wait)"
+        }
+        bias_display = bias_map.get(bias, bias)
+
+        return (
+            f"🎯 <b>សញ្ញាជួញដូរ: {pair} (ICT + PAC)</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"📈 <b>ទំនោរទីផ្សារ (Bias):</b> {bias_display}\n"
+            f"🎯 <b>ចំណុចចូល (Entry):</b> <code>{entry}</code>\n"
+            f"🛑 <b>កាត់ខាត (SL):</b> <code>{sl}</code>\n"
+            f"✅ <b>យកចំណេញ (TP):</b> <code>{tp}</code>\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"🧠 <b>ការវិភាគ (Analysis):</b>\n"
+            f"<i>{reasoning}</i>\n"
+            f"\n"
+            f"⚠️ <i>ការព្រមាន: នេះជាការវិភាគរបស់ AI សូមគ្រប់គ្រងហានិភ័យរបស់អ្នក។</i>"
+        )
+
+    @staticmethod
     def format_welcome() -> str:
         """Format the welcome message in Khmer for /start command."""
         return (
@@ -260,6 +291,7 @@ class MessageFormatter:
             "📰 /digest — ទទួលសង្ខេបព័ត៌មានភ្លាមៗ\n"
             "⚙️ /settings — គ្រប់គ្រងប្រភេទព័ត៌មាន និងកាលវិភាគ\n"
             "🏷 /keywords — កំណត់/មើលពាក្យគន្លឹះតាមដាន\n"
+            "📈 /scalp [SYMBOL] — វិភាគបច្ចេកទេស ICT+PAC\n"
             "⏹ /stop — ផ្អាកការជាវ\n"
             "▶️ /start — បន្តការជាវឡើងវិញ\n"
             "❓ /help — បង្ហាញសារជំនួយនេះ\n"

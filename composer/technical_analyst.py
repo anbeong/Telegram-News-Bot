@@ -1,0 +1,136 @@
+"""
+Technical analyst module using LLM for ICT + PAC analysis.
+"""
+
+import asyncio
+import json
+import logging
+import re
+from typing import Optional
+
+from config import config
+from composer.summarizer import _get_gemini_client, _get_deepseek_client
+
+logger = logging.getLogger(__name__)
+
+SCALP_PROMPT = """You are a master ICT (Inner Circle Trader) and PAC (Price Action Concepts) technical analyst known for the absolute highest win rate and extreme precision.
+You are analyzing a 15-minute timeframe chart for {symbol}.
+Below is the most recent OHLCV candlestick data.
+
+Analyze the data to identify:
+1. Market Structure (BOS, CHoCH, internal/external liquidity)
+2. Fair Value Gaps (FVG) and Order Blocks (OB)
+3. Liquidity Sweeps (Buy Side/Sell Side Liquidity)
+4. Premium vs Discount zones
+
+CRITICAL INSTRUCTIONS FOR HIGH WIN RATE:
+- You must ONLY provide a Bullish or Bearish bias if there is a HIGH CONFLUENCE setup (e.g., Liquidity Sweep + CHoCH + FVG/OB alignment). 
+- If the market is choppy, consolidating, or lacks clear ICT/PAC confluence, you MUST return "Neutral". Do not force a trade.
+- If providing a signal, your Risk-to-Reward Ratio (RRR) must be at least 1:2. Keep Stop Losses tight and exact (e.g., just below the OB or sweep wick).
+- The "reasoning" MUST be written ENTIRELY in native Khmer language (ភាសាខ្មែរ), explaining the ICT setup clearly and justifying why it has a high probability of success.
+- Ensure the JSON fields precisely match the requested format.
+
+Return ONLY a JSON object with these exact fields:
+{{
+  "pair": "{symbol}",
+  "bias": "Bullish" or "Bearish" or "Neutral",
+  "entry": "Specific price or narrow range",
+  "stop_loss": "Specific price",
+  "take_profit": "Specific price or targets",
+  "reasoning": "Concise ICT/PAC explanation written ENTIRELY in Khmer (ភាសាខ្មែរ)."
+}}
+
+DATA (Rows are timestamps, Columns are Open,High,Low,Close,Volume):
+{csv_data}
+"""
+
+class TechnicalAnalyst:
+    """Uses LLM to perform technical analysis on market data."""
+
+    def __init__(self):
+        self.provider = config.llm_provider
+        self.max_retries = 3
+
+    async def analyze(self, symbol: str, csv_data: str) -> Optional[dict]:
+        """Analyze market data and return a trading signal dict."""
+        prompt = SCALP_PROMPT.format(symbol=symbol, csv_data=csv_data[-6000:]) # Limit to last ~6k chars
+
+        providers_to_try = [config.llm_provider]
+        if config.llm_provider == "gemini" and config.deepseek_api_key:
+            providers_to_try.append("deepseek")
+        elif config.llm_provider == "deepseek" and config.gemini_api_key:
+            providers_to_try.append("gemini")
+
+        for current_provider in providers_to_try:
+            for attempt in range(self.max_retries):
+                try:
+                    if current_provider == "deepseek":
+                        raw_text = await self._call_deepseek(prompt)
+                    else:
+                        raw_text = await self._call_gemini(prompt)
+
+                    if raw_text:
+                        result = self._parse_response(raw_text)
+                        if result:
+                            return result
+
+                    logger.warning("Failed to parse Technical Analyst response (attempt %d, provider=%s)",
+                                   attempt + 1, current_provider)
+                except Exception as e:
+                    logger.error("TA API error %s (attempt %d): %s", current_provider, attempt + 1, e)
+
+                if attempt < self.max_retries - 1:
+                    await asyncio.sleep(2 ** attempt)
+
+        return None
+
+    async def _call_gemini(self, prompt: str) -> Optional[str]:
+        client = _get_gemini_client()
+        if client is None:
+            return None
+        response = await client.aio.models.generate_content(
+            model=config.gemini_model,
+            contents=prompt,
+        )
+        return response.text
+
+    async def _call_deepseek(self, prompt: str) -> Optional[str]:
+        client = _get_deepseek_client()
+        if client is None:
+            return None
+        response = await client.chat.completions.create(
+            model=config.deepseek_model,
+            messages=[
+                {"role": "system", "content": "You are an expert ICT technical analyst. Return valid JSON only."},
+                {"role": "user", "content": prompt}
+            ],
+            temperature=0.2,
+            response_format={"type": "json_object"},
+        )
+        return response.choices[0].message.content
+
+    @staticmethod
+    def _parse_response(text: str) -> Optional[dict]:
+        if not text:
+            return None
+        text = text.strip()
+        if text.startswith("```"):
+            lines = text.split("\n")
+            text = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            match = re.search(r"\{.*\}", text, re.DOTALL)
+            if match:
+                try:
+                    data = json.loads(match.group())
+                except:
+                    return None
+            else:
+                return None
+        
+        # Ensure minimum fields exist
+        if "bias" in data and "pair" in data:
+            return data
+        return None

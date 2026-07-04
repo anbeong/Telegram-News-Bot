@@ -159,6 +159,35 @@ async def keywords_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(message, parse_mode=ParseMode.HTML)
 
 
+async def scalp_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle /scalp — get ICT PAC technical analysis."""
+    chat_id = update.effective_chat.id
+    args = context.args
+
+    if not args:
+        message = "⚠️ សូមបញ្ជាក់គូរូបិយប័ណ្ណ (ឧ. <code>/scalp BTCUSDT</code> ឬ <code>/scalp XAUUSD</code>)"
+        await update.message.reply_text(message, parse_mode=ParseMode.HTML)
+        return
+
+    symbol = args[0].upper()
+    await update.message.reply_text(
+        f"⏳ <b>កំពុងវិភាគ {symbol} ដោយប្រើ ICT + PAC...</b>",
+        parse_mode=ParseMode.HTML,
+    )
+
+    if "trigger_scalp" in context.bot_data:
+        trigger_fn = context.bot_data["trigger_scalp"]
+        try:
+            await trigger_fn(chat_id, symbol)
+        except Exception as e:
+            logger.error("Error triggering scalp for %s: %s", symbol, e)
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text="⚠️ សុំទោស មានបញ្ហាកើតឡើងពេលវិភាគទិន្នន័យ។",
+                parse_mode=ParseMode.HTML,
+            )
+
+
 # ── Callback Query Handlers (Inline Keyboard) ────────────────────────────
 
 async def settings_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -264,6 +293,7 @@ def register_command_handlers(app: Application):
     app.add_handler(CommandHandler("settings", settings_command))
     app.add_handler(CommandHandler("digest", digest_command))
     app.add_handler(CommandHandler("keywords", keywords_command))
+    app.add_handler(CommandHandler("scalp", scalp_command))
     app.add_handler(CallbackQueryHandler(settings_callback, pattern=r"^(toggle_cat_|schedule_)"))
     app.add_handler(CallbackQueryHandler(_noop_callback, pattern=r"^noop$"))
 

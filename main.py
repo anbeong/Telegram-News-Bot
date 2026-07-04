@@ -27,10 +27,13 @@ from composer.deduplicator import Deduplicator
 from composer.summarizer import Summarizer
 from journalist.rss_fetcher import RSSFetcher
 from journalist.finnhub_fetcher import FinnhubFetcher
+from journalist.sosovalue_fetcher import SosoValueFetcher
+from journalist.market_fetcher import MarketFetcher
 from publisher.formatter import MessageFormatter
 from publisher.sender import Sender
 from handlers.commands import register_command_handlers
 from handlers.queries import register_query_handlers
+from composer.technical_analyst import TechnicalAnalyst
 
 # ── Logging Setup ─────────────────────────────────────────────────────────
 
@@ -53,8 +56,11 @@ logging.getLogger("aiohttp").setLevel(logging.WARNING)
 
 rss_fetcher = RSSFetcher()
 finnhub_fetcher = FinnhubFetcher()
+sosovalue_fetcher = SosoValueFetcher()
+market_fetcher = MarketFetcher()
 deduplicator = Deduplicator()
 summarizer = Summarizer()
+technical_analyst = TechnicalAnalyst()
 formatter = MessageFormatter()
 
 _pipeline_lock = None
@@ -84,10 +90,11 @@ async def run_news_pipeline(context: ContextTypes.DEFAULT_TYPE = None):
             # ── Step 1: Fetch from all sources ──
             rss_articles = await rss_fetcher.fetch(max_age_hours=24)
             finnhub_articles = await finnhub_fetcher.fetch(max_age_hours=24)
+            sosovalue_articles = await sosovalue_fetcher.fetch(max_age_hours=24)
 
-            all_articles = rss_articles + finnhub_articles
-            logger.info("Fetched %d total articles (%d RSS, %d Finnhub)",
-                         len(all_articles), len(rss_articles), len(finnhub_articles))
+            all_articles = rss_articles + finnhub_articles + sosovalue_articles
+            logger.info("Fetched %d total articles (%d RSS, %d Finnhub, %d SosoValue)",
+                         len(all_articles), len(rss_articles), len(finnhub_articles), len(sosovalue_articles))
 
             if not all_articles:
                 logger.info("No articles fetched, pipeline complete")
@@ -187,6 +194,29 @@ async def evening_digest_job(context: ContextTypes.DEFAULT_TYPE):
         await sender.broadcast_digest(articles, "Evening")
 
 
+async def periodic_scalping_job(context: ContextTypes.DEFAULT_TYPE):
+    """Job: Analyze markets and send high-probability setups."""
+    logger.info("📈 Periodic scalping job triggered")
+    pairs = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "XAUUSD", "EURUSD", "GBPUSD", "SOLUSDT", "XRPUSDT"]
+    
+    for pair in pairs:
+        try:
+            csv_data = await market_fetcher.fetch_candles(pair)
+            if csv_data:
+                signal = await technical_analyst.analyze(pair, csv_data)
+                if signal and signal.get("bias") != "Neutral" and config.telegram_channel_id:
+                    message = formatter.format_trading_signal(signal)
+                    await context.bot.send_message(
+                        chat_id=config.telegram_channel_id,
+                        text=message,
+                        parse_mode=ParseMode.HTML
+                    )
+        except Exception as e:
+            logger.error(f"Error in periodic scalping for {pair}: {e}")
+        # brief pause between pairs
+        await asyncio.sleep(2)
+
+
 # ── On-Demand Triggers ────────────────────────────────────────────────────
 
 async def trigger_digest_for_user(chat_id: int, bot=None):
@@ -222,7 +252,8 @@ async def trigger_search(keyword: str):
         # Fetch fresh with keyword filter
         rss_articles = await rss_fetcher.fetch(keywords=[keyword], max_age_hours=24)
         finnhub_articles = await finnhub_fetcher.fetch(keywords=[keyword], max_age_hours=24)
-        all_articles = rss_articles + finnhub_articles
+        sosovalue_articles = await sosovalue_fetcher.fetch(keywords=[keyword], max_age_hours=24)
+        all_articles = rss_articles + finnhub_articles + sosovalue_articles
 
         # Process the matching articles
         for article in all_articles[:5]:
@@ -246,6 +277,28 @@ async def trigger_search(keyword: str):
         articles = await db.search_articles(keyword, limit=5)
 
     return articles
+
+
+async def trigger_scalp_for_user(chat_id: int, symbol: str, bot=None):
+    """Trigger an on-demand ICT/PAC scalping analysis for a user."""
+    if bot:
+        await bot.send_chat_action(chat_id=chat_id, action="typing")
+        
+    csv_data = await market_fetcher.fetch_candles(symbol)
+    if not csv_data:
+        if bot:
+            await bot.send_message(chat_id=chat_id, text=f"⚠️ រកមិនឃើញទិន្នន័យទីផ្សារសម្រាប់ {symbol} ទេ។", parse_mode=ParseMode.HTML)
+        return
+        
+    signal = await technical_analyst.analyze(symbol, csv_data)
+    if not signal:
+        if bot:
+            await bot.send_message(chat_id=chat_id, text=f"⚠️ ការវិភាគសម្រាប់ {symbol} បានបរាជ័យ។ ទីផ្សារអាចនឹងមិនច្បាស់លាស់។", parse_mode=ParseMode.HTML)
+        return
+        
+    message = formatter.format_trading_signal(signal)
+    if bot:
+        await bot.send_message(chat_id=chat_id, text=message, parse_mode=ParseMode.HTML)
 
 
 # ── Error Handler ─────────────────────────────────────────────────────────
@@ -277,6 +330,9 @@ async def post_init(application):
         chat_id, application.bot
     )
     application.bot_data["trigger_search"] = trigger_search
+    application.bot_data["trigger_scalp"] = lambda chat_id, sym: trigger_scalp_for_user(
+        chat_id, sym, application.bot
+    )
 
     logger.info("Bot initialized and database connected")
 
@@ -353,6 +409,14 @@ def main():
         evening_digest_job,
         time=dt_time(hour=config.evening_digest_hour, minute=0, tzinfo=timezone.utc),
         name="evening_digest",
+    )
+
+    # Periodic scalping signal (every 1 hour)
+    job_queue.run_repeating(
+        periodic_scalping_job,
+        interval=3600,
+        first=60, # Start 1 minute after boot
+        name="periodic_scalping",
     )
 
     logger.info("All jobs scheduled. Starting polling...")

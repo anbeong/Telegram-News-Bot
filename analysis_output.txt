@@ -1,0 +1,7 @@
+Size: 250150
+Found 27 scripts
+NEXT_DATA len: 50101
+NEXT_DATA snippet: {"props": {"pageProps": {"_nextI18Next": {"initialI18nStore": {"en": {"research": {"For You": "For you", "Research": "Research", "News": "News", "Institution": "\ud83d\udd25Institution", "Insights": "Opinion", "SoSo Reports": "SoSo Reports", "Onchain": "\ud83e\udd16\ufe0f Onchain", "Tech": "Tech & Hardcore", "Project Update": "Project Update", "Filter": "Filter", "Reset": "Reset", "Save Filter": "Save Filter", "success": "success", "Double click to rename": "Double click to rename", "Done": "Done", "Select Token": "Select Token", "e.g. BTC, ETH (optional)": "e.g. BTC, ETH (optional)", "filter placeholder": "e.g. SSI, Mag7, Meme, BTC, ETH (optional)", "filter keyword placeholder": "e.g. SSI, Mag7, Meme, DeFi, DAO (optional)", "Search Keyword": "Search Keyword", "e.g. DeFi, DAO (optional)": "e.g. DeFi, DAO (optional)", "Credibility": "Credibility", "More stars, higher credit": "More stars, higher credit", "Source": "Source", "Official Announcement": "Official Announcement", "Period": "Pe
+Does NEXT_DATA contain 'research'? True
+Found 0 div titles
+API endpoints found: []
