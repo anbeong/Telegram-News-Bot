@@ -114,11 +114,13 @@ class Summarizer:
         )
 
         # Determine which providers to try based on available keys
-        providers_to_try = [config.llm_provider]
-        if config.llm_provider == "gemini" and config.deepseek_api_key:
-            providers_to_try.append("deepseek")
-        elif config.llm_provider == "deepseek" and config.gemini_api_key:
-            providers_to_try.append("gemini")
+        providers_to_try = [self.provider]
+        fallback = "deepseek" if self.provider == "gemini" else "gemini"
+        
+        if self.provider == "gemini" and config.deepseek_api_key:
+            providers_to_try.append(fallback)
+        elif self.provider == "deepseek" and config.gemini_api_key:
+            providers_to_try.append(fallback)
 
         for current_provider in providers_to_try:
             for attempt in range(self.max_retries):
@@ -148,6 +150,7 @@ class Summarizer:
             if len(providers_to_try) > 1 and current_provider == providers_to_try[0]:
                 logger.warning("Provider %s failed, auto-switching to %s", 
                                current_provider, providers_to_try[1])
+                self.provider = providers_to_try[1]
 
         logger.warning("LLM analysis failed for all providers, using fallback for: %s", title[:60])
         return self._fallback_analysis(title, content)

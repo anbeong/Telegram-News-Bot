@@ -112,43 +112,52 @@ async def run_news_pipeline(context: ContextTypes.DEFAULT_TYPE = None):
 
             # ── Step 4: AI summarization + sentiment ──
             processed_articles = []
-            for article in novel_articles:
-                try:
-                    result = await summarizer.analyze(article.title, article.content)
-                    impact = result.get("impact", "Medium")
-                    
-                    # Check config for minimum impact level
-                    if impact == "Low":
-                        logger.info("Skipping low-impact article: %s", article.title[:50])
-                        continue
+            sem = asyncio.Semaphore(3)
 
-                    article.summary = result["summary"]
-                    article.sentiment = result["sentiment"]
-                    article.sentiment_score = result["sentiment_score"]
+            async def process_article(article, context_ref):
+                async with sem:
+                    try:
+                        result = await summarizer.analyze(article.title, article.content)
+                        impact = result.get("impact", "Medium")
+                        
+                        # Check config for minimum impact level
+                        if impact == "Low":
+                            logger.info("Skipping low-impact article: %s", article.title[:50])
+                            return None
 
-                    # Store in database
-                    article_data = article.to_dict()
-                    article_data["key_assets"] = result.get("key_assets", [])
-                    article_data["khmer_title"] = result.get("khmer_title", "")
-                    article_data["impact"] = impact
-                    article_id = await db.insert_article(article_data)
+                        article.summary = result["summary"]
+                        article.sentiment = result["sentiment"]
+                        article.sentiment_score = result["sentiment_score"]
 
-                    if article_id:
-                        article.article_id = article_id
-                        article_data["id"] = article_id
-                        article_data["age_display"] = article.age_display
+                        # Store in database
+                        article_data = article.to_dict()
                         article_data["key_assets"] = result.get("key_assets", [])
                         article_data["khmer_title"] = result.get("khmer_title", "")
-                        processed_articles.append(article_data)
+                        article_data["impact"] = impact
+                        article_id = await db.insert_article(article_data)
 
-                        # Trigger channel broadcast for High impact news
-                        if impact == "High" and config.telegram_channel_id and context is not None:
-                            sender = Sender(context.bot)
-                            await sender.send_to_channel(config.telegram_channel_id, article_data)
+                        if article_id:
+                            article.article_id = article_id
+                            article_data["id"] = article_id
+                            article_data["age_display"] = article.age_display
+                            
+                            # Trigger channel broadcast for High impact news
+                            if impact == "High" and config.telegram_channel_id and context_ref is not None:
+                                sender = Sender(context_ref.bot)
+                                await sender.send_to_channel(config.telegram_channel_id, article_data)
 
-                except Exception as e:
-                    logger.error("Failed to process article '%s': %s",
-                                 article.title[:50], e)
+                            return article_data
+                    except Exception as e:
+                        logger.error("Failed to process article '%s': %s",
+                                     article.title[:50], e)
+                    return None
+
+            tasks = [process_article(art, context) for art in novel_articles]
+            results = await asyncio.gather(*tasks)
+            
+            for res in results:
+                if res:
+                    processed_articles.append(res)
 
             logger.info("━━━ Pipeline complete: %d articles processed ━━━",
                          len(processed_articles))
