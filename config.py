@@ -21,7 +21,7 @@ class Config:
     telegram_channel_id: str = ""
 
     # ── LLM Provider ─────────────────────────────────────────────────────
-    llm_provider: str = "gemini"  # "gemini" or "deepseek"
+    llm_provider: str = "clinepass"  # "gemini", "deepseek", or "clinepass"
 
     # ── Google Gemini ─────────────────────────────────────────────────────
     gemini_api_key: str = ""
@@ -31,6 +31,11 @@ class Config:
     deepseek_api_key: str = ""
     deepseek_model: str = "deepseek-chat"
     deepseek_base_url: str = "https://api.deepseek.com"
+
+    # ── ClinePass ─────────────────────────────────────────────────────────
+    clinepass_api_key: str = ""
+    clinepass_model: str = "deepseek/deepseek-chat"
+    clinepass_base_url: str = "https://api.cline.bot/api/v1"
 
     # ── Finnhub (optional) ────────────────────────────────────────────────
     finnhub_api_key: str = ""
@@ -86,6 +91,11 @@ class Config:
         self.deepseek_model = os.getenv("DEEPSEEK_MODEL", self.deepseek_model)
         self.deepseek_base_url = os.getenv("DEEPSEEK_BASE_URL", self.deepseek_base_url)
 
+        # ClinePass
+        self.clinepass_api_key = os.getenv("CLINEPASS_API_KEY", self.clinepass_api_key)
+        self.clinepass_model = os.getenv("CLINEPASS_MODEL", self.clinepass_model)
+        self.clinepass_base_url = os.getenv("CLINEPASS_BASE_URL", self.clinepass_base_url)
+
         # Finnhub
         self.finnhub_api_key = os.getenv("FINNHUB_API_KEY", self.finnhub_api_key)
 
@@ -116,6 +126,8 @@ class Config:
         """Get the API key for the active LLM provider."""
         if self.llm_provider == "deepseek":
             return self.deepseek_api_key
+        elif self.llm_provider == "clinepass":
+            return self.clinepass_api_key
         return self.gemini_api_key
 
     def validate(self) -> List[str]:
@@ -128,6 +140,9 @@ class Config:
         if self.llm_provider == "deepseek":
             if not self.deepseek_api_key:
                 errors.append("DEEPSEEK_API_KEY is required when LLM_PROVIDER=deepseek")
+        elif self.llm_provider == "clinepass":
+            if not self.clinepass_api_key:
+                errors.append("CLINEPASS_API_KEY is required when LLM_PROVIDER=clinepass")
         else:
             if not self.gemini_api_key:
                 errors.append("GEMINI_API_KEY is required when LLM_PROVIDER=gemini")
