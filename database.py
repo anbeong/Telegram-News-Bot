@@ -99,6 +99,11 @@ class Database:
         except aiosqlite.OperationalError:
             pass
 
+        try:
+            await self._db.execute("ALTER TABLE articles ADD COLUMN image_url TEXT DEFAULT ''")
+        except aiosqlite.OperationalError:
+            pass
+
         await self._db.commit()
 
     # ── User Operations ───────────────────────────────────────────────────
@@ -212,8 +217,8 @@ class Database:
                     """INSERT INTO articles
                        (title, url, source, content, summary, sentiment,
                         sentiment_score, impact, title_hash, embedding, published_at,
-                        khmer_title, key_assets)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        khmer_title, key_assets, image_url)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         article_data.get("title"),
                         article_data.get("url"),
@@ -228,6 +233,7 @@ class Database:
                         article_data.get("published_at"),
                         article_data.get("khmer_title", ""),
                         assets_str,
+                        article_data.get("image_url") or "",
                     ),
                 )
                 await self._db.commit()

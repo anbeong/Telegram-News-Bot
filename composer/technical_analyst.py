@@ -9,7 +9,6 @@ import re
 from typing import Optional
 
 from config import config
-<<<<<<< HEAD
 from composer.summarizer import (
     _get_gemini_client,
     call_openai_compatible,
@@ -17,9 +16,6 @@ from composer.summarizer import (
     is_unrecoverable_error,
     mark_provider_unhealthy,
 )
-=======
-from composer.summarizer import _get_gemini_client, _get_deepseek_client, _get_clinepass_client
->>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
 
 logger = logging.getLogger(__name__)
 
@@ -65,40 +61,13 @@ class TechnicalAnalyst:
         """Analyze market data and return a trading signal dict."""
         prompt = SCALP_PROMPT.format(symbol=symbol, csv_data=csv_data[-3000:])  # ~60 recent candles
 
-<<<<<<< HEAD
         providers_to_try = get_providers_to_try(self.provider)
         system_prompt = "You are an expert ICT technical analyst. Return valid JSON only."
-=======
-        providers_to_try = [self.provider]
-
-        if self.provider == "clinepass":
-            fallback_order = ["deepseek", "gemini"]
-        elif self.provider == "deepseek":
-            fallback_order = ["clinepass", "gemini"]
-        else:
-            fallback_order = ["deepseek", "clinepass"]
-            
-        for p in fallback_order:
-            if p == "gemini" and config.gemini_api_key:
-                providers_to_try.append(p)
-            elif p == "deepseek" and config.deepseek_api_key:
-                providers_to_try.append(p)
-            elif p == "clinepass" and config.clinepass_api_key:
-                providers_to_try.append(p)
->>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
 
         for current_provider in providers_to_try:
             for attempt in range(self.max_retries):
                 try:
-<<<<<<< HEAD
                     if current_provider == "gemini":
-=======
-                    if current_provider == "clinepass":
-                        raw_text = await self._call_clinepass(prompt)
-                    elif current_provider == "deepseek":
-                        raw_text = await self._call_deepseek(prompt)
-                    else:
->>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
                         raw_text = await self._call_gemini(prompt)
                     else:
                         raw_text = await call_openai_compatible(
@@ -121,14 +90,9 @@ class TechnicalAnalyst:
                     error_msg = str(e).lower()
                     logger.error("TA API error %s (attempt %d): %s", current_provider, attempt + 1, e)
                     
-<<<<<<< HEAD
                     if is_unrecoverable_error(error_msg):
                         logger.warning("Unrecoverable error detected, skipping retries for %s", current_provider)
                         mark_provider_unhealthy(current_provider)
-=======
-                    if any(code in error_msg for code in ["400", "401", "403", "404", "invalid_request", "authentication"]):
-                        logger.warning("Unrecoverable error detected, skipping retries for %s", current_provider)
->>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
                         break
 
                 if attempt < self.max_retries - 1:
@@ -152,38 +116,6 @@ class TechnicalAnalyst:
         )
         return response.text
 
-<<<<<<< HEAD
-=======
-    async def _call_deepseek(self, prompt: str) -> Optional[str]:
-        client = _get_deepseek_client()
-        if client is None:
-            return None
-        response = await client.chat.completions.create(
-            model=config.deepseek_model,
-            messages=[
-                {"role": "system", "content": "You are an expert ICT technical analyst. Return valid JSON only."},
-                {"role": "user", "content": prompt}
-            ],
-            temperature=0.2,
-            response_format={"type": "json_object"},
-        )
-        return response.choices[0].message.content
-
-    async def _call_clinepass(self, prompt: str) -> Optional[str]:
-        client = _get_clinepass_client()
-        if client is None:
-            return None
-        response = await client.chat.completions.create(
-            model=config.clinepass_model,
-            messages=[
-                {"role": "system", "content": "You are an expert ICT technical analyst. Return valid JSON only."},
-                {"role": "user", "content": prompt}
-            ],
-            temperature=0.2,
-        )
-        return response.choices[0].message.content
-
->>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
     @staticmethod
     def _parse_response(text: str) -> Optional[dict]:
         if not text:

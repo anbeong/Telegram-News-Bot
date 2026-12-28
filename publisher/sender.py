@@ -6,7 +6,7 @@ Handles delivery to individual users and bulk broadcasts.
 import logging
 from typing import Dict, List
 
-from telegram import Bot
+from telegram import Bot, LinkPreviewOptions
 from telegram.constants import ParseMode
 from telegram.error import BadRequest, Forbidden, RetryAfter, TimedOut
 
@@ -25,11 +25,19 @@ class Sender:
 
     async def send_article(self, chat_id: int, article: dict) -> bool:
         """
-        Send a single formatted article to a user.
+        Send a single formatted article to a user (with thumbnail image when available).
 
         Returns True if sent successfully.
         """
         message = self.formatter.format_single_article(article)
+        image_url = (article.get("image_url") or "").strip()
+        if image_url:
+            if len(message) <= 1024:
+                photo_result = await self._send_photo(chat_id, image_url, message)
+                if photo_result is not None:
+                    return photo_result
+            # Fallback or long message (>1024 chars): render thumbnail above text via LinkPreviewOptions
+            return await self._send_message(chat_id, message, preview_image_url=image_url)
         return await self._send_message(chat_id, message)
 
     async def send_digest(self, chat_id: int, articles: List[dict],
@@ -130,20 +138,62 @@ class Sender:
     async def send_to_channel(self, channel_id: str, article: dict) -> bool:
         """
         Send a single formatted article directly to a Telegram Channel.
+        Uses send_photo when caption <= 1024 chars, or LinkPreviewOptions above text for longer summaries.
         """
         message = self.formatter.format_single_article(article)
-        logger.info("Sending high-impact article to channel %s: %s", channel_id, article.get("title"))
+        image_url = (article.get("image_url") or "").strip()
+        logger.info("Sending high-impact article to channel %s: %s (len=%d, has_img=%s)",
+                    channel_id, article.get("title"), len(message), bool(image_url))
+        if image_url:
+            if len(message) <= 1024:
+                photo_result = await self._send_photo(channel_id, image_url, message)
+                if photo_result is not None:
+                    return photo_result
+            return await self._send_message(channel_id, message, preview_image_url=image_url)
         return await self._send_message(channel_id, message)
 
+    async def _send_photo(self, chat_id: int | str, photo_url: str, caption: str) -> bool | None:
+        """Send a photo with HTML caption. Returns True if sent, False if blocked, None to fall back to text."""
+        try:
+            await self.bot.send_photo(
+                chat_id=chat_id,
+                photo=photo_url,
+                caption=caption,
+                parse_mode=ParseMode.HTML,
+            )
+            return True
+        except Forbidden:
+            logger.info("Chat %s blocked bot, deactivating", chat_id)
+            if isinstance(chat_id, int):
+                await db.deactivate_user(chat_id)
+            return False  # Don't fall back to send_message if blocked
+        except Exception as e:
+            logger.warning("Failed to send photo (%s) to %s: %s — falling back to text",
+                           photo_url[:60], chat_id, e)
+            return None
+
     async def _send_message(self, chat_id: int | str, text: str,
-                             max_retries: int = 3) -> bool:
+                             max_retries: int = 3,
+                             preview_image_url: str = "") -> bool:
         """
         Send an HTML message to a chat or channel with retry logic and fallback.
+        If preview_image_url is provided, shows the thumbnail above the text with no 1024-char limit.
 
         Returns True if sent successfully, False otherwise.
         """
         import asyncio
         import re
+
+        preview_options = (
+            LinkPreviewOptions(
+                is_disabled=False,
+                url=preview_image_url,
+                prefer_large_media=True,
+                show_above_text=True,
+            )
+            if preview_image_url
+            else LinkPreviewOptions(is_disabled=True)
+        )
 
         for attempt in range(max_retries):
             try:
@@ -151,7 +201,7 @@ class Sender:
                     chat_id=chat_id,
                     text=text,
                     parse_mode=ParseMode.HTML,
-                    disable_web_page_preview=True,
+                    link_preview_options=preview_options,
                 )
                 return True
 

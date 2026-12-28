@@ -21,11 +21,7 @@ class Config:
     telegram_channel_id: str = ""
 
     # ── LLM Provider ─────────────────────────────────────────────────────
-<<<<<<< HEAD
     llm_provider: str = "clinepass"  # "gemini", "deepseek", "clinepass", "muse", "openrouter", or "custom"
-=======
-    llm_provider: str = "clinepass"  # "gemini", "deepseek", or "clinepass"
->>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
 
     # ── Google Gemini ─────────────────────────────────────────────────────
     gemini_api_key: str = ""
@@ -39,7 +35,6 @@ class Config:
 
     # ── ClinePass ─────────────────────────────────────────────────────────
     clinepass_api_key: str = ""
-<<<<<<< HEAD
     clinepass_model: str = "deepseek/deepseek-chat-v3.1"
     clinepass_base_url: str = "https://api.cline.bot/api/v1"
 
@@ -57,12 +52,6 @@ class Config:
     custom_api_key: str = ""
     custom_model: str = ""
     custom_base_url: str = ""
-
-=======
-    clinepass_model: str = "deepseek/deepseek-chat"
-    clinepass_base_url: str = "https://api.cline.bot/api/v1"
-
->>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
     # ── Finnhub (optional) ────────────────────────────────────────────────
     finnhub_api_key: str = ""
 
@@ -98,9 +87,10 @@ class Config:
     default_rss_feeds: List[str] = field(default_factory=lambda: [
         "https://www.coindesk.com/arc/outboundfeeds/rss/",
         "https://cointelegraph.com/rss",
-        "https://bitcoinmagazine.com/feed",
-        "https://cryptoslate.com/feed/",
         "https://www.theblock.co/rss.xml",
+        "https://decrypt.co/feed",
+        "https://cryptoslate.com/feed/",
+        "https://bitcoinmagazine.com/feed",
         "https://www.forexlive.com/feed/news",
         "https://www.kitco.com/news/rss",
     ])
@@ -133,7 +123,6 @@ class Config:
         self.clinepass_model = os.getenv("CLINEPASS_MODEL", self.clinepass_model)
         self.clinepass_base_url = os.getenv("CLINEPASS_BASE_URL", self.clinepass_base_url)
 
-<<<<<<< HEAD
         # Muse AI
         self.muse_api_key = os.getenv("MUSE_API_KEY", self.muse_api_key)
         self.muse_model = os.getenv("MUSE_MODEL", self.muse_model)
@@ -148,9 +137,6 @@ class Config:
         self.custom_api_key = os.getenv("CUSTOM_API_KEY", self.custom_api_key)
         self.custom_model = os.getenv("CUSTOM_MODEL", self.custom_model)
         self.custom_base_url = os.getenv("CUSTOM_BASE_URL", self.custom_base_url)
-
-=======
->>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
         # Finnhub
         self.finnhub_api_key = os.getenv("FINNHUB_API_KEY", self.finnhub_api_key)
 
@@ -193,15 +179,12 @@ class Config:
             return self.deepseek_api_key
         elif self.llm_provider == "clinepass":
             return self.clinepass_api_key
-<<<<<<< HEAD
         elif self.llm_provider == "muse":
             return self.muse_api_key
         elif self.llm_provider == "openrouter":
             return self.openrouter_api_key
         elif self.llm_provider == "custom":
             return self.custom_api_key
-=======
->>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
         return self.gemini_api_key
 
     def validate(self) -> List[str]:
@@ -220,7 +203,6 @@ class Config:
         elif self.llm_provider == "clinepass":
             if not self.clinepass_api_key:
                 errors.append("CLINEPASS_API_KEY is required when LLM_PROVIDER=clinepass")
-<<<<<<< HEAD
         elif self.llm_provider == "muse":
             if not self.muse_api_key:
                 errors.append("MUSE_API_KEY is required when LLM_PROVIDER=muse")
@@ -235,9 +217,6 @@ class Config:
             if not self.custom_model:
                 errors.append("CUSTOM_MODEL is required when LLM_PROVIDER=custom")
         elif self.llm_provider == "gemini":
-=======
-        else:
->>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
             if not self.gemini_api_key:
                 errors.append("GEMINI_API_KEY is required when LLM_PROVIDER=gemini")
 

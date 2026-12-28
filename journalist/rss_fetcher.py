@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 # Strip HTML tags from content
 HTML_TAG_RE = re.compile(r"<[^>]+>")
+IMG_SRC_RE = re.compile(r"""<img[^>]+src=["'](https?://[^"']+)["']""", re.IGNORECASE)
 
 
 def _clean_html(text: str) -> str:
@@ -155,6 +156,40 @@ class RSSFetcher(BaseFetcher):
         return None
 
     @staticmethod
+    def _extract_image_url(entry: dict, raw_html: str = "") -> Optional[str]:
+        """Extract thumbnail/image URL from an RSS feed entry."""
+        # 1. media:content
+        for media in getattr(entry, "media_content", None) or []:
+            url = (media.get("url") or "").strip()
+            media_type = (media.get("type") or "").lower()
+            medium = (media.get("medium") or "").lower()
+            if url.startswith(("http://", "https://")) and (
+                medium == "image" or media_type.startswith("image/") or not media_type
+            ):
+                return url
+
+        # 2. media:thumbnail
+        for thumb in getattr(entry, "media_thumbnail", None) or []:
+            url = (thumb.get("url") or "").strip()
+            if url.startswith(("http://", "https://")):
+                return url
+
+        # 3. RSS enclosures
+        for enc in getattr(entry, "enclosures", None) or []:
+            url = (enc.get("href") or enc.get("url") or "").strip()
+            enc_type = (enc.get("type") or "").lower()
+            if url.startswith(("http://", "https://")) and enc_type.startswith("image/"):
+                return url
+
+        # 4. Fallback: first <img> inside raw HTML description/content
+        if raw_html:
+            match = IMG_SRC_RE.search(raw_html)
+            if match:
+                return unescape(match.group(1)).strip()
+
+        return None
+
+    @staticmethod
     def _parse_entry(entry: dict, source_name: str) -> Optional[Article]:
         """Parse a feedparser entry into an Article."""
         title = entry.get("title", "").strip()
@@ -164,15 +199,16 @@ class RSSFetcher(BaseFetcher):
             return None
 
         # Extract content — try multiple fields
-        content = ""
+        raw_content = ""
         if hasattr(entry, "content") and entry.content:
-            content = entry.content[0].get("value", "")
+            raw_content = entry.content[0].get("value", "")
         elif hasattr(entry, "summary"):
-            content = entry.get("summary", "")
+            raw_content = entry.get("summary", "")
         elif hasattr(entry, "description"):
-            content = entry.get("description", "")
+            raw_content = entry.get("description", "")
 
-        content = _clean_html(content)
+        image_url = RSSFetcher._extract_image_url(entry, raw_content)
+        content = _clean_html(raw_content)
         title = _clean_html(title)
 
         published = _parse_date(entry)
@@ -184,4 +220,5 @@ class RSSFetcher(BaseFetcher):
             published_at=published,
             content=content[:3000],  # Cap content length
             raw_text=content[:5000],
+            image_url=image_url,
         )

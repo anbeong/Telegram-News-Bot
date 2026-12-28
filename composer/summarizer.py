@@ -20,7 +20,6 @@ logger = logging.getLogger(__name__)
 _gemini_client = None
 _deepseek_client = None
 _clinepass_client = None
-<<<<<<< HEAD
 _muse_client = None
 _openrouter_client = None
 _custom_client = None
@@ -53,8 +52,6 @@ def mark_provider_unhealthy(provider: str, cooldown_seconds: int = PROVIDER_COOL
 def clear_provider_cooldowns():
     """Clear all provider cooldowns (useful for tests or manual recovery)."""
     _provider_cooldowns.clear()
-=======
->>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
 
 
 def _get_gemini_client():
@@ -114,7 +111,6 @@ def _get_clinepass_client():
     return _clinepass_client
 
 
-<<<<<<< HEAD
 def _get_muse_client():
     """Lazy-load the Muse AI (OpenAI-compatible) async client."""
     global _muse_client
@@ -241,8 +237,6 @@ async def call_openai_compatible(
     return response.choices[0].message.content
 
 
-=======
->>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
 # ── Analysis prompt (Khmer output) ───────────────────────────────────────
 
 ANALYSIS_PROMPT = """You are a professional Cambodian financial news journalist (អ្នកសារព័ត៌មានហិរញ្ញវត្ថុ) writing for cryptocurrency and forex traders in Cambodia.
@@ -304,44 +298,17 @@ class Summarizer:
         )
 
         # Determine which providers to try based on available keys
-<<<<<<< HEAD
         providers_to_try = get_providers_to_try(self.provider)
         system_prompt = (
             "You are a professional Cambodian financial journalist. "
             "Always write summaries and titles in native Khmer language (ភាសាខ្មែរ). "
             "Return only valid JSON."
         )
-=======
-        providers_to_try = [self.provider]
-        
-        if self.provider == "clinepass":
-            fallback_order = ["deepseek", "gemini"]
-        elif self.provider == "deepseek":
-            fallback_order = ["clinepass", "gemini"]
-        else:
-            fallback_order = ["deepseek", "clinepass"]
-            
-        for p in fallback_order:
-            if p == "gemini" and config.gemini_api_key:
-                providers_to_try.append(p)
-            elif p == "deepseek" and config.deepseek_api_key:
-                providers_to_try.append(p)
-            elif p == "clinepass" and config.clinepass_api_key:
-                providers_to_try.append(p)
->>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
 
         for current_provider in providers_to_try:
             for attempt in range(self.max_retries):
                 try:
-<<<<<<< HEAD
                     if current_provider == "gemini":
-=======
-                    if current_provider == "clinepass":
-                        raw_text = await self._call_clinepass(prompt)
-                    elif current_provider == "deepseek":
-                        raw_text = await self._call_deepseek(prompt)
-                    else:
->>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
                         raw_text = await self._call_gemini(prompt)
                     else:
                         raw_text = await call_openai_compatible(
@@ -367,14 +334,9 @@ class Summarizer:
                                  current_provider.title(), attempt + 1, self.max_retries, e)
                     
                     # Fast-fail for unrecoverable errors to avoid unnecessary delays
-<<<<<<< HEAD
                     if is_unrecoverable_error(error_msg):
                         logger.warning("Unrecoverable error detected, skipping retries for %s", current_provider)
                         mark_provider_unhealthy(current_provider)
-=======
-                    if any(code in error_msg for code in ["400", "401", "403", "404", "invalid_request", "authentication"]):
-                        logger.warning("Unrecoverable error detected, skipping retries for %s", current_provider)
->>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
                         break
 
                 if attempt < self.max_retries - 1:
@@ -405,58 +367,6 @@ class Summarizer:
         )
         return response.text
 
-<<<<<<< HEAD
-=======
-    async def _call_deepseek(self, prompt: str) -> Optional[str]:
-        """Call DeepSeek API (OpenAI-compatible) asynchronously."""
-        client = _get_deepseek_client()
-        if client is None:
-            return None
-
-        response = await client.chat.completions.create(
-            model=config.deepseek_model,
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "You are a professional Cambodian financial journalist. "
-                        "Always write summaries and titles in native Khmer language (ភាសាខ្មែរ). "
-                        "Return only valid JSON."
-                    ),
-                },
-                {"role": "user", "content": prompt},
-            ],
-            temperature=0.3,
-            max_tokens=2000,
-            response_format={"type": "json_object"},
-        )
-        return response.choices[0].message.content
-
-    async def _call_clinepass(self, prompt: str) -> Optional[str]:
-        """Call ClinePass API (OpenAI-compatible) asynchronously."""
-        client = _get_clinepass_client()
-        if client is None:
-            return None
-
-        response = await client.chat.completions.create(
-            model=config.clinepass_model,
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "You are a professional Cambodian financial journalist. "
-                        "Always write summaries and titles in native Khmer language (ភាសាខ្មែរ). "
-                        "Return only valid JSON."
-                    ),
-                },
-                {"role": "user", "content": prompt},
-            ],
-            temperature=0.3,
-            max_tokens=2000,
-        )
-        return response.choices[0].message.content
-
->>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
     # ── Response parsing ──────────────────────────────────────────────────
 
     @staticmethod

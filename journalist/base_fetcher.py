@@ -19,6 +19,7 @@ class Article:
     published_at: Optional[datetime] = None
     content: str = ""
     raw_text: str = ""
+    image_url: Optional[str] = None
 
     # Populated after AI processing
     summary: Optional[str] = None
@@ -63,6 +64,7 @@ class Article:
             "url": self.url,
             "source": self.source,
             "content": self.content or self.raw_text,
+            "image_url": self.image_url or "",
             "summary": self.summary,
             "sentiment": self.sentiment,
             "sentiment_score": self.sentiment_score,

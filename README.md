@@ -74,13 +74,8 @@ An advanced, AI-powered Telegram Bot that aggregates real-time cryptocurrency, f
 ### 2. Installation
 
 ```bash
-<<<<<<< HEAD
 # Navigate to project directory
 cd "e:\Forex\Telegram News Bot"
-=======
-# Clone or navigate to the project directory
-cd "d:\Telegram News Bot"
->>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
 
 # Create and activate a Python virtual environment
 python -m venv venv
@@ -141,7 +136,6 @@ python main.py
 
 ## 📁 Project Structure
 
-<<<<<<< HEAD
 - [main.py](file:///e:/Forex/Telegram%20News%20Bot/main.py) - Entry point & pipeline orchestrator. Sets up the Telegram bot, schedules recurring fetch jobs, digest pushes, and the hourly market analysis.
 - [config.py](file:///e:/Forex/Telegram%20News%20Bot/config.py) - Configuration dataclass that loads and validates environment variables.
 - [database.py](file:///e:/Forex/Telegram%20News%20Bot/database.py) - Async SQLite database layer managing users, articles, and push history with automated data retention cleanup.
@@ -162,33 +156,6 @@ python main.py
 - **`handlers/`** - Telegram update handlers:
   - [commands.py](file:///e:/Forex/Telegram%20News%20Bot/handlers/commands.py) - Handles bot commands (`/start`, `/stop`, `/settings`, `/keywords`, `/digest`, `/scalp`, and button interactions).
   - [queries.py](file:///e:/Forex/Telegram%20News%20Bot/handlers/queries.py) - Catch-all handler for free-text search queries.
-=======
-```
-d:/Telegram News Bot/
-├── main.py                    # Entry point & asyncio pipeline orchestrator
-├── config.py                  # Dataclass configuration manager loading .env
-├── database.py                # Async SQLite database layer (aiosqlite)
-├── requirements.txt           # Python dependency requirements
-├── .env.example               # Environment variables template
-├── journalist/                # Data collection & scraping modules
-│   ├── base_fetcher.py        # Base fetcher abstract class & Article model
-│   ├── rss_fetcher.py         # Multi-feed RSS aggregator
-│   ├── finnhub_fetcher.py     # Finnhub API market & macro fetcher
-│   ├── sosovalue_fetcher.py   # Playwright Stealth scraper for SoSoValue Research
-│   └── market_fetcher.py      # yfinance OHLCV candlestick data fetcher
-├── composer/                  # AI processing & analysis engines
-│   ├── deduplicator.py        # Exact hash & sentence-transformers semantic dedup
-│   ├── summarizer.py          # Multi-LLM provider client (Gemini / DeepSeek / ClinePass)
-│   ├── sentiment.py           # Sentiment categorization & formatting utilities
-│   └── technical_analyst.py   # ICT & PAC strategy engine for trade setups
-├── publisher/                 # Formatting & delivery layer
-│   ├── formatter.py           # Native Khmer HTML message template builder
-│   └── sender.py              # Telegram direct messaging & channel broadcaster
-└── handlers/                  # Telegram bot event handlers
-    ├── commands.py            # Command handlers & inline keyboard callbacks
-    └── queries.py             # Free-text search query handler
-```
->>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
 
 ---
 
@@ -198,7 +165,6 @@ d:/Telegram News Bot/
 |----------|---------|-------------|
 | `TELEGRAM_BOT_TOKEN` | *Required* | Telegram API token from @BotFather |
 | `TELEGRAM_CHANNEL_ID` | *Optional* | Broadcast channel username/ID (e.g., `@kryptokhchanel`) |
-<<<<<<< HEAD
 | `LLM_PROVIDER` | `clinepass` | Primary LLM provider (`gemini`, `deepseek`, `clinepass`, `muse`, `openrouter`, or `custom`) |
 | `GEMINI_API_KEY` | *Required if provider=gemini* | Google Gemini API key |
 | `GEMINI_MODEL` | `gemini-2.0-flash` | Gemini model name |
@@ -223,7 +189,7 @@ d:/Telegram News Bot/
 | `SOSOVALUE_HEADLESS` | `true` | Run SoSoValue Playwright scraper in headless mode |
 | `CHANNEL_BROADCAST_LIMIT` | `2` | Max high-impact articles broadcasted to channel per run |
 | `CHANNEL_COOLDOWN_MINUTES` | `5` | Minimum cooldown minutes between channel broadcasts |
-| `RSS_FEEDS` | *(7 Default Feeds)* | Comma-separated list of RSS feed URLs |
+| `RSS_FEEDS` | *(8 Default Feeds)* | Comma-separated list of RSS feed URLs |
 | `MORNING_DIGEST_HOUR` | `9` | Morning digest trigger hour (UTC) |
 | `EVENING_DIGEST_HOUR` | `21` | Evening digest trigger hour (UTC) |
 | `FETCH_INTERVAL_MINUTES` | `15` | Cron interval for checking new articles |
@@ -233,28 +199,6 @@ d:/Telegram News Bot/
 | `SUMMARY_MAX_WORDS` | `180` | Maximum word count for the Khmer summary |
 | `DB_PATH` | `news_bot.db` | Path to SQLite database file |
 | `ARTICLE_RETENTION_DAYS` | `7` | Retention window before automated article cleanup |
-=======
-| `LLM_PROVIDER` | `clinepass` | Active AI provider (`gemini`, `deepseek`, or `clinepass`) |
-| `GEMINI_API_KEY` | *Required if provider=gemini* | Google Gemini API key |
-| `GEMINI_MODEL` | `gemini-2.0-flash` | Gemini model ID |
-| `DEEPSEEK_API_KEY` | *Required if provider=deepseek* | DeepSeek API key |
-| `DEEPSEEK_MODEL` | `deepseek-chat` | DeepSeek model ID |
-| `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | DeepSeek API endpoint |
-| `CLINEPASS_API_KEY` | *Required if provider=clinepass* | ClinePass API key |
-| `CLINEPASS_MODEL` | `deepseek/deepseek-chat` | Model routed through ClinePass proxy |
-| `CLINEPASS_BASE_URL` | `https://api.cline.bot/api/v1` | ClinePass API base endpoint |
-| `FINNHUB_API_KEY` | *Optional* | Finnhub financial market API key |
-| `RSS_FEEDS` | *(7 Default Feeds)* | Comma-separated list of custom RSS feeds |
-| `MORNING_DIGEST_HOUR` | `9` | Morning digest trigger time (UTC hour) |
-| `EVENING_DIGEST_HOUR` | `21` | Evening digest trigger time (UTC hour) |
-| `FETCH_INTERVAL_MINUTES` | `15` | Polling frequency for fetching new articles |
-| `MIN_IMPACT_LEVEL` | `Medium` | Minimum impact rating to push (`High`, `Medium`, `Low`) |
-| `SIMILARITY_THRESHOLD` | `0.85` | Cosine similarity threshold for deduplication |
-| `SUMMARY_MIN_WORDS` | `100` | Target minimum word count for Khmer summary |
-| `SUMMARY_MAX_WORDS` | `180` | Target maximum word count for Khmer summary |
-| `DB_PATH` | `news_bot.db` | SQLite database file location |
-| `ARTICLE_RETENTION_DAYS` | `7` | Retention period before automatic cleanup |
->>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
 
 ---
 

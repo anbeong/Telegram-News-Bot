@@ -326,5 +326,68 @@ class TestTokenSavingsPreFilter(unittest.TestCase):
         ))
 
 
+class TestThumbnailExtraction(unittest.TestCase):
+    def test_finnhub_image_extraction(self):
+        from journalist.finnhub_fetcher import FinnhubFetcher
+        item = {
+            "headline": "BTC hits new high",
+            "url": "https://example.com/btc",
+            "source": "CoinDesk",
+            "summary": "Bitcoin rallied strongly.",
+            "image": "https://cdn.example.com/btc.jpg",
+        }
+        art = FinnhubFetcher._parse_item(item, "crypto")
+        self.assertIsNotNone(art)
+        self.assertEqual(art.image_url, "https://cdn.example.com/btc.jpg")
+
+    def test_rss_image_extraction_from_html_fallback(self):
+        from types import SimpleNamespace
+        from journalist.rss_fetcher import RSSFetcher
+        entry = SimpleNamespace(media_content=[], media_thumbnail=[], enclosures=[])
+        raw_html = '<p><img src="https://cdn.example.com/thumb.png" alt="news"> Summary text</p>'
+        self.assertEqual(
+            RSSFetcher._extract_image_url(entry, raw_html),
+            "https://cdn.example.com/thumb.png",
+        )
+
+    def test_rss_image_extraction_from_media_content(self):
+        from types import SimpleNamespace
+        from journalist.rss_fetcher import RSSFetcher
+        entry = SimpleNamespace(
+            media_content=[{"url": "https://cdn.example.com/media.jpg", "medium": "image"}],
+            media_thumbnail=[],
+            enclosures=[],
+        )
+        self.assertEqual(
+            RSSFetcher._extract_image_url(entry, ""),
+            "https://cdn.example.com/media.jpg",
+        )
+
+    def test_sender_uses_link_preview_for_long_caption_with_image(self):
+        from unittest.mock import AsyncMock, MagicMock
+        bot = MagicMock()
+        bot.send_photo = AsyncMock()
+        bot.send_message = AsyncMock()
+        sender = Sender(bot)
+        article = {
+            "title": "Long news article",
+            "khmer_title": "ព័ត៌មានវែង",
+            "summary": "ក " * 600,  # Forces > 1024 chars
+            "sentiment": "Bullish",
+            "sentiment_score": 0.9,
+            "source": "CoinDesk",
+            "url": "https://example.com/news",
+            "image_url": "https://cdn.example.com/thumb.jpg",
+        }
+        result = asyncio.run(sender.send_to_channel("@testchan", article))
+        self.assertTrue(result)
+        bot.send_photo.assert_not_awaited()
+        bot.send_message.assert_awaited_once()
+        kwargs = bot.send_message.call_args.kwargs
+        self.assertEqual(kwargs["link_preview_options"].url, "https://cdn.example.com/thumb.jpg")
+        self.assertTrue(kwargs["link_preview_options"].show_above_text)
+        self.assertTrue(kwargs["link_preview_options"].prefer_large_media)
+
+
 if __name__ == "__main__":
     unittest.main()

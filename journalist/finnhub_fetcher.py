@@ -147,6 +147,8 @@ class FinnhubFetcher(BaseFetcher):
 
         source = item.get("source", f"Finnhub/{category}")
         summary = item.get("summary", "")
+        raw_image = (item.get("image") or "").strip()
+        image_url = raw_image if raw_image.startswith(("http://", "https://")) else None
 
         # Map category to display name
         category_map = {
@@ -164,4 +166,5 @@ class FinnhubFetcher(BaseFetcher):
             published_at=published,
             content=summary[:3000],
             raw_text=summary[:5000],
+            image_url=image_url,
         )
