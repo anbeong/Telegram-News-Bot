@@ -1,32 +1,59 @@
-# 🤖 Telegram Crypto & Forex News Bot
+# 🤖 Telegram Crypto & Forex News Bot (ភាសាខ្មែរ)
 
-An AI-powered Telegram bot that aggregates cryptocurrency, forex, and market intelligence from multiple sources, performs intelligent deduplication, generates executive summaries, classifies sentiment, and delivers actionable market insights—all fully localized in **Khmer (ភាសាខ្មែរ)**. It also integrates automated technical analysis using Price Action Concepts (PAC) and Inner Circle Trader (ICT) strategies.
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
+[![Telegram Bot API](https://img.shields.io/badge/Telegram%20Bot%20API-v21.5-blue)](https://python-telegram-bot.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+An advanced, AI-powered Telegram Bot that aggregates real-time cryptocurrency, forex, macroeconomic, and M&A intelligence from multiple global sources. It performs intelligent deduplication, generates executive summaries in **native Khmer (ភាសាខ្មែរ)**, classifies market sentiment, and broadcasts high-impact market updates and automated technical analysis signals.
 
 ---
 
-## ✨ Features
+## ✨ Key Features
 
 | Feature | Description |
 |---------|-------------|
-| 📰 **Multi-Source Aggregation** | RSS feeds (CoinDesk, Cointelegraph, etc.) + Finnhub API (crypto, forex, M&A) + **SoSoValue Research** (fetched via Playwright Stealth to bypass Cloudflare). |
-| 🧠 **Dual-Provider AI Summarization** | 100-180 word summaries in native Khmer (ភាសាខ្មែរ) using **Google Gemini** (default: `gemini-2.0-flash`) or **DeepSeek** (default: `deepseek-chat`) with automatic failover support. |
-| 📊 **Sentiment & Impact Filtering** | Classifies market sentiment (Bullish 🟢 / Bearish 🔴 / Neutral ⚪) and market impact (High / Medium / Low). High-impact articles are automatically broadcast to the Telegram channel. |
-| 📈 **Automated Market Analysis (ICT + PAC)** | Hourly analysis of top crypto/forex/commodity pairs using **yfinance** candlestick data. Identifies BOS, CHoCH, Order Blocks, FVGs, and Liquidity Sweeps to publish high-probability trade setups with exact Entries, Stop Losses, Take Profits, and Khmer reasoning. |
-| 🔍 **Smart Deduplication** | Exact title hash filtering combined with semantic similarity embedding matching (`sentence-transformers`) to prevent redundant news pushes. |
-| ⏰ **Scheduled Digests** | Automated Morning (09:00 UTC) and Evening (21:00 UTC) digest pushes to all active subscribers. |
-| 🔎 **On-Demand Search** | Send any free-text query (e.g., `Bitcoin`, `EUR/USD`) to instantly search the database or trigger a live fetch. |
-| ⚙️ **User Preferences** | Category toggles, keyword watchlists, and digest schedule configuration managed dynamically via Telegram inline keyboard menus. |
+| 📰 **Multi-Source Aggregation** | Collects news from top RSS feeds (CoinDesk, Cointelegraph, Bitcoin Magazine, CryptoSlate, The Block, ForexLive, Kitco), Finnhub API (Crypto, Forex, M&A, Macro), and **SoSoValue Research** (fetched via Playwright Stealth to bypass Cloudflare protection). |
+| 🧠 **Multi-Provider AI Summarization** | Translates and summarizes news into 100–180 word executive digests in **native Khmer (ភាសាខ្មែរ)**. Supports **Google Gemini** (`gemini-2.0-flash`), **DeepSeek** (`deepseek-chat`), and **ClinePass API** (`deepseek/deepseek-chat` proxy) with automatic provider fallback. |
+| 📊 **Sentiment & Impact Rating** | Automatically classifies article market sentiment (Bullish 🟢 / Bearish 🔴 / Neutral ⚪) and assigns impact ratings (High / Medium / Low). High-impact updates are automatically broadcast to your Telegram Channel. |
+| 📈 **Automated Technical Analysis (ICT + PAC)** | Hourly automated analysis of crypto/forex/commodity pairs using **yfinance** candlestick data (OHLCV). Evaluates Market Structure Shifts (BOS, CHoCH), Order Blocks (OB), Fair Value Gaps (FVG), and Liquidity Sweeps to deliver actionable trading setups with Entry, Stop Loss, Take Profit targets, and Khmer reasoning. |
+| 🔍 **Smart Semantic Deduplication** | Hybrid deduplication pipeline using title hash matching combined with local vector similarity embeddings (`sentence-transformers`) to eliminate duplicate stories across sources. |
+| ⏰ **Scheduled Digests** | Automated Morning (09:00 UTC) and Evening (21:00 UTC) digests pushed directly to active subscribers. |
+| ⚙️ **Interactive User Settings** | Dynamic Telegram inline keyboard menus allowing users to toggle news categories (Crypto ₿, Forex 💱, M&A 🤝) and push schedules (Both, Morning, Evening, Off). |
+| 🏷️ **Custom Keyword Watchlist** | Add personalized watchlists (e.g. `/keywords BTC, ETH, EUR/USD, Fed Rate`) to filter delivered articles. |
+| 🔎 **On-Demand Search & Scalp** | Send any free-text query (e.g., `Bitcoin`, `Fed Rate`) for instant cache search and live fetch, or run on-demand technical analysis with `/scalp BTCUSDT`. |
 
 ---
 
-## 🏗️ Architecture
+## 🏗️ System Architecture
 
 ```
- Journalist (Fetchers)        →       Composer (AI Processing)      →       Publisher (Telegram)
-   ├─ RSS Feeds                         ├─ Deduplication                      ├─ HTML Formatter (Khmer)
-   ├─ Finnhub API                       ├─ Summarizer (Gemini / DeepSeek)     ├─ Sender (Direct & Broadcast)
-   ├─ SoSoValue (Playwright)            ├─ Sentiment / Impact Analysis        ├─ Scheduler
-   └─ yfinance (Candlesticks)           └─ Technical Analyst (ICT / PAC)      └─ Channel Delivery
+                       ┌──────────────────────────────────────────────────┐
+                       │               JOURNALIST (FETCHERS)               │
+                       ├──────────────┬──────────────────┬────────────────┤
+                       │  RSS Feeds   │   Finnhub API    │   SoSoValue    │
+                       │ (CoinDesk,   │ (Crypto, Forex,  │  (Playwright   │
+                       │ Cointelegraph│    Macro, M&A)   │    Stealth)    │
+                       └──────┬───────┴────────┬─────────┴────────┬───────┘
+                              │                │                  │
+                              └────────────────┼──────────────────┘
+                                               ▼
+                       ┌──────────────────────────────────────────────────┐
+                       │               COMPOSER (AI ENGINES)              │
+                       ├──────────────────────────────────────────────────┤
+                       │  • Deduplicator (Title Hash + SentenceEmbeddings)│
+                       │  • Summarizer (Gemini / DeepSeek / ClinePass)    │
+                       │  • Sentiment & Impact Analyzer                   │
+                       │  • Technical Analyst (yfinance + ICT/PAC Engine)  │
+                       └───────────────────────┬──────────────────────────┘
+                                               │
+                                               ▼
+                       ┌──────────────────────────────────────────────────┐
+                       │               PUBLISHER & HANDLERS               │
+                       ├───────────────────────┬──────────────────────────┤
+                       │  Telegram Bot API     │   Broadcast Channel      │
+                       │  • Commands & Queries │   • High-Impact News     │
+                       │  • Dynamic Keyboards  │   • ICT Trade Signals    │
+                       └───────────────────────┴──────────────────────────┘
 ```
 
 ---
@@ -35,41 +62,56 @@ An AI-powered Telegram bot that aggregates cryptocurrency, forex, and market int
 
 ### 1. Prerequisites
 
-- Python 3.10+
-- Telegram Bot Token (from [@BotFather](https://t.me/BotFather))
-- Telegram Channel ID (optional, e.g., `@kryptokhchanel` for broadcasts and trading signals)
-- Google Gemini API Key (from [Google AI Studio](https://aistudio.google.com/)) OR DeepSeek API Key (from [DeepSeek Platform](https://platform.deepseek.com/))
-- Finnhub API Key *(optional)* (from [finnhub.io](https://finnhub.io/))
+- **Python 3.10+**
+- **Telegram Bot Token** (from [@BotFather](https://t.me/BotFather))
+- **Telegram Channel ID** *(optional)* (e.g., `@kryptokhchanel` for broadcasts and trading signals)
+- **AI Provider API Key** (At least one of the following):
+  - Google Gemini API Key (from [Google AI Studio](https://aistudio.google.com/))
+  - DeepSeek API Key (from [DeepSeek Platform](https://platform.deepseek.com/))
+  - ClinePass API Key (from [Cline Pass](https://cline.bot/))
+- **Finnhub API Key** *(optional)* (from [finnhub.io](https://finnhub.io/))
 
 ### 2. Installation
 
 ```bash
+<<<<<<< HEAD
 # Navigate to project directory
 cd "e:\Forex\Telegram News Bot"
+=======
+# Clone or navigate to the project directory
+cd "d:\Telegram News Bot"
+>>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
 
-# Create virtual environment
+# Create and activate a Python virtual environment
 python -m venv venv
-venv\Scripts\activate
+venv\Scripts\activate      # Windows
+# source venv/bin/activate # Linux/macOS
 
-# Install dependencies
+# Install required Python dependencies
 pip install -r requirements.txt
 
-# Install Playwright browsers (required for SoSoValue Research fetcher)
+# Install Playwright browser binaries (required for SoSoValue stealth scraper)
 playwright install chromium
 ```
 
 ### 3. Configuration
 
-Copy the template and configure your environment variables:
+Copy the template environment file:
 
 ```bash
 copy .env.example .env
 ```
 
-Required `.env` values (see [Configuration Variables](#-configuration-variables) for more details):
+Edit `.env` and fill in your credentials:
+
 ```env
-TELEGRAM_BOT_TOKEN=your_bot_token
-GEMINI_API_KEY=your_gemini_key
+TELEGRAM_BOT_TOKEN=your_telegram_bot_token_here
+LLM_PROVIDER=clinepass # Options: gemini, deepseek, clinepass
+
+# Set key corresponding to selected LLM_PROVIDER
+CLINEPASS_API_KEY=your_clinepass_key_here
+# GEMINI_API_KEY=your_gemini_key_here
+# DEEPSEEK_API_KEY=your_deepseek_key_here
 ```
 
 ### 4. Run the Bot
@@ -80,25 +122,26 @@ python main.py
 
 ---
 
-## 📋 Bot Commands
+## 📋 Bot Commands Reference
 
 | Command | Description |
 |---------|-------------|
-| `/start` | Register and activate subscription |
-| `/stop` | Pause subscription (saves your preferences) |
-| `/digest` | Get a fresh news digest immediately |
-| `/settings` | Manage categories & push schedules using inline keyboard buttons |
-| `/keywords BTC, ETH` | Add specific keywords to your watchlist filter |
-| `/keywords clear` | Clear keyword filters to receive all articles |
-| `/scalp [SYMBOL]` | Get an on-demand ICT + PAC technical analysis for a pair (e.g., `BTCUSDT`, `XAUUSD`, `EURUSD`) |
-| `/help` | Show list of available commands and formatting legend |
+| `/start` | Register as a subscriber and activate daily news digest pushes. |
+| `/stop` | Pause your news subscription (saves your custom preferences). |
+| `/digest` | Trigger an immediate live news digest push. |
+| `/settings` | Open interactive inline keyboard menu to customize categories and push schedules. |
+| `/keywords BTC, ETH` | Set a custom keyword watchlist to filter your news digest. |
+| `/keywords clear` | Reset keyword watchlist and receive all news categories. |
+| `/scalp [SYMBOL]` | Generate on-demand ICT + PAC technical analysis for a pair (e.g., `/scalp BTCUSDT`, `/scalp XAUUSD`, `/scalp EURUSD`). |
+| `/help` | View help documentation, available commands, and sentiment indicator legends. |
 
-**Free-Text Search:** Users can send any text message directly to search the database cache or run an on-demand live fetch for news related to the keyword/ticker (e.g., `Fed Rate`, `Ethereum`).
+💡 **Free-Text Search:** Users can send any text message directly (e.g., `Ethereum`, `Fed Rate`, `Gold`) to search the cached news database or trigger a live search.
 
 ---
 
 ## 📁 Project Structure
 
+<<<<<<< HEAD
 - [main.py](file:///e:/Forex/Telegram%20News%20Bot/main.py) - Entry point & pipeline orchestrator. Sets up the Telegram bot, schedules recurring fetch jobs, digest pushes, and the hourly market analysis.
 - [config.py](file:///e:/Forex/Telegram%20News%20Bot/config.py) - Configuration dataclass that loads and validates environment variables.
 - [database.py](file:///e:/Forex/Telegram%20News%20Bot/database.py) - Async SQLite database layer managing users, articles, and push history with automated data retention cleanup.
@@ -119,17 +162,43 @@ python main.py
 - **`handlers/`** - Telegram update handlers:
   - [commands.py](file:///e:/Forex/Telegram%20News%20Bot/handlers/commands.py) - Handles bot commands (`/start`, `/stop`, `/settings`, `/keywords`, `/digest`, `/scalp`, and button interactions).
   - [queries.py](file:///e:/Forex/Telegram%20News%20Bot/handlers/queries.py) - Catch-all handler for free-text search queries.
+=======
+```
+d:/Telegram News Bot/
+├── main.py                    # Entry point & asyncio pipeline orchestrator
+├── config.py                  # Dataclass configuration manager loading .env
+├── database.py                # Async SQLite database layer (aiosqlite)
+├── requirements.txt           # Python dependency requirements
+├── .env.example               # Environment variables template
+├── journalist/                # Data collection & scraping modules
+│   ├── base_fetcher.py        # Base fetcher abstract class & Article model
+│   ├── rss_fetcher.py         # Multi-feed RSS aggregator
+│   ├── finnhub_fetcher.py     # Finnhub API market & macro fetcher
+│   ├── sosovalue_fetcher.py   # Playwright Stealth scraper for SoSoValue Research
+│   └── market_fetcher.py      # yfinance OHLCV candlestick data fetcher
+├── composer/                  # AI processing & analysis engines
+│   ├── deduplicator.py        # Exact hash & sentence-transformers semantic dedup
+│   ├── summarizer.py          # Multi-LLM provider client (Gemini / DeepSeek / ClinePass)
+│   ├── sentiment.py           # Sentiment categorization & formatting utilities
+│   └── technical_analyst.py   # ICT & PAC strategy engine for trade setups
+├── publisher/                 # Formatting & delivery layer
+│   ├── formatter.py           # Native Khmer HTML message template builder
+│   └── sender.py              # Telegram direct messaging & channel broadcaster
+└── handlers/                  # Telegram bot event handlers
+    ├── commands.py            # Command handlers & inline keyboard callbacks
+    └── queries.py             # Free-text search query handler
+```
+>>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
 
 ---
 
-## ⚙️ Configuration Variables
-
-The following variables can be configured in your `.env` file:
+## ⚙️ Configuration Variables Matrix
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `TELEGRAM_BOT_TOKEN` | *Required* | API token from BotFather |
+| `TELEGRAM_BOT_TOKEN` | *Required* | Telegram API token from @BotFather |
 | `TELEGRAM_CHANNEL_ID` | *Optional* | Broadcast channel username/ID (e.g., `@kryptokhchanel`) |
+<<<<<<< HEAD
 | `LLM_PROVIDER` | `clinepass` | Primary LLM provider (`gemini`, `deepseek`, `clinepass`, `muse`, `openrouter`, or `custom`) |
 | `GEMINI_API_KEY` | *Required if provider=gemini* | Google Gemini API key |
 | `GEMINI_MODEL` | `gemini-2.0-flash` | Gemini model name |
@@ -164,9 +233,31 @@ The following variables can be configured in your `.env` file:
 | `SUMMARY_MAX_WORDS` | `180` | Maximum word count for the Khmer summary |
 | `DB_PATH` | `news_bot.db` | Path to SQLite database file |
 | `ARTICLE_RETENTION_DAYS` | `7` | Retention window before automated article cleanup |
+=======
+| `LLM_PROVIDER` | `clinepass` | Active AI provider (`gemini`, `deepseek`, or `clinepass`) |
+| `GEMINI_API_KEY` | *Required if provider=gemini* | Google Gemini API key |
+| `GEMINI_MODEL` | `gemini-2.0-flash` | Gemini model ID |
+| `DEEPSEEK_API_KEY` | *Required if provider=deepseek* | DeepSeek API key |
+| `DEEPSEEK_MODEL` | `deepseek-chat` | DeepSeek model ID |
+| `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | DeepSeek API endpoint |
+| `CLINEPASS_API_KEY` | *Required if provider=clinepass* | ClinePass API key |
+| `CLINEPASS_MODEL` | `deepseek/deepseek-chat` | Model routed through ClinePass proxy |
+| `CLINEPASS_BASE_URL` | `https://api.cline.bot/api/v1` | ClinePass API base endpoint |
+| `FINNHUB_API_KEY` | *Optional* | Finnhub financial market API key |
+| `RSS_FEEDS` | *(7 Default Feeds)* | Comma-separated list of custom RSS feeds |
+| `MORNING_DIGEST_HOUR` | `9` | Morning digest trigger time (UTC hour) |
+| `EVENING_DIGEST_HOUR` | `21` | Evening digest trigger time (UTC hour) |
+| `FETCH_INTERVAL_MINUTES` | `15` | Polling frequency for fetching new articles |
+| `MIN_IMPACT_LEVEL` | `Medium` | Minimum impact rating to push (`High`, `Medium`, `Low`) |
+| `SIMILARITY_THRESHOLD` | `0.85` | Cosine similarity threshold for deduplication |
+| `SUMMARY_MIN_WORDS` | `100` | Target minimum word count for Khmer summary |
+| `SUMMARY_MAX_WORDS` | `180` | Target maximum word count for Khmer summary |
+| `DB_PATH` | `news_bot.db` | SQLite database file location |
+| `ARTICLE_RETENTION_DAYS` | `7` | Retention period before automatic cleanup |
+>>>>>>> 194b8bc39854b6e50df6d46377c676fb0bfc6915
 
 ---
 
 ## 📜 License
 
-MIT
+Distributed under the MIT License. See `LICENSE` for details.
