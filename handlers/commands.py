@@ -152,7 +152,11 @@ async def keywords_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await db.update_user_settings(chat_id, keywords="")
         message = "🏷 ពាក្យគន្លឹះត្រូវបានលុប។ អ្នកនឹងទទួលព័ត៌មានទាំងអស់។"
     else:
-        keywords = ", ".join(args)
+        raw_text = " ".join(args)
+        cleaned_list = [k.strip() for k in raw_text.split(",") if k.strip()]
+        if not cleaned_list:
+            cleaned_list = [k.strip() for k in args if k.strip()]
+        keywords = ", ".join(cleaned_list)
         await db.update_user_settings(chat_id, keywords=keywords)
         message = f"🏷 ពាក្យគន្លឹះត្រូវបានធ្វើបច្ចុប្បន្នភាព: <code>{keywords}</code>"
 

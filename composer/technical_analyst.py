@@ -9,7 +9,7 @@ import re
 from typing import Optional
 
 from config import config
-from composer.summarizer import _get_gemini_client, _get_deepseek_client
+from composer.summarizer import _get_gemini_client, _get_deepseek_client, _get_clinepass_client
 
 logger = logging.getLogger(__name__)
 
@@ -56,17 +56,28 @@ class TechnicalAnalyst:
         prompt = SCALP_PROMPT.format(symbol=symbol, csv_data=csv_data[-6000:]) # Limit to last ~6k chars
 
         providers_to_try = [self.provider]
-        fallback = "deepseek" if self.provider == "gemini" else "gemini"
 
-        if self.provider == "gemini" and config.deepseek_api_key:
-            providers_to_try.append(fallback)
-        elif self.provider == "deepseek" and config.gemini_api_key:
-            providers_to_try.append(fallback)
+        if self.provider == "clinepass":
+            fallback_order = ["deepseek", "gemini"]
+        elif self.provider == "deepseek":
+            fallback_order = ["clinepass", "gemini"]
+        else:
+            fallback_order = ["deepseek", "clinepass"]
+            
+        for p in fallback_order:
+            if p == "gemini" and config.gemini_api_key:
+                providers_to_try.append(p)
+            elif p == "deepseek" and config.deepseek_api_key:
+                providers_to_try.append(p)
+            elif p == "clinepass" and config.clinepass_api_key:
+                providers_to_try.append(p)
 
         for current_provider in providers_to_try:
             for attempt in range(self.max_retries):
                 try:
-                    if current_provider == "deepseek":
+                    if current_provider == "clinepass":
+                        raw_text = await self._call_clinepass(prompt)
+                    elif current_provider == "deepseek":
                         raw_text = await self._call_deepseek(prompt)
                     else:
                         raw_text = await self._call_gemini(prompt)
@@ -79,7 +90,12 @@ class TechnicalAnalyst:
                     logger.warning("Failed to parse Technical Analyst response (attempt %d, provider=%s)",
                                    attempt + 1, current_provider)
                 except Exception as e:
+                    error_msg = str(e).lower()
                     logger.error("TA API error %s (attempt %d): %s", current_provider, attempt + 1, e)
+                    
+                    if any(code in error_msg for code in ["400", "401", "403", "404", "invalid_request", "authentication"]):
+                        logger.warning("Unrecoverable error detected, skipping retries for %s", current_provider)
+                        break
 
                 if attempt < self.max_retries - 1:
                     await asyncio.sleep(2 ** attempt)
@@ -87,7 +103,8 @@ class TechnicalAnalyst:
             if len(providers_to_try) > 1 and current_provider == providers_to_try[0]:
                 logger.warning("TA Provider %s failed, auto-switching to %s", 
                                current_provider, providers_to_try[1])
-                self.provider = providers_to_try[1]
+                # Fallback to the next provider is handled by the providers_to_try loop;
+                # keep self.provider unchanged so transient failures don't persist.
 
         return None
 
@@ -116,6 +133,20 @@ class TechnicalAnalyst:
         )
         return response.choices[0].message.content
 
+    async def _call_clinepass(self, prompt: str) -> Optional[str]:
+        client = _get_clinepass_client()
+        if client is None:
+            return None
+        response = await client.chat.completions.create(
+            model=config.clinepass_model,
+            messages=[
+                {"role": "system", "content": "You are an expert ICT technical analyst. Return valid JSON only."},
+                {"role": "user", "content": prompt}
+            ],
+            temperature=0.2,
+        )
+        return response.choices[0].message.content
+
     @staticmethod
     def _parse_response(text: str) -> Optional[dict]:
         if not text:
@@ -139,5 +170,12 @@ class TechnicalAnalyst:
         
         # Ensure minimum fields exist
         if "bias" in data and "pair" in data:
+            raw_bias = str(data.get("bias", "Neutral")).strip().lower()
+            if "bull" in raw_bias or "long" in raw_bias:
+                data["bias"] = "Bullish"
+            elif "bear" in raw_bias or "short" in raw_bias:
+                data["bias"] = "Bearish"
+            else:
+                data["bias"] = "Neutral"
             return data
         return None

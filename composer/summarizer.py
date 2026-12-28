@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 
 _gemini_client = None
 _deepseek_client = None
+_clinepass_client = None
 
 
 def _get_gemini_client():
@@ -51,6 +52,24 @@ def _get_deepseek_client():
         except Exception as e:
             logger.error("Failed to initialize DeepSeek client: %s", e)
     return _deepseek_client
+
+
+def _get_clinepass_client():
+    """Lazy-load the ClinePass (OpenAI-compatible) async client."""
+    global _clinepass_client
+    if _clinepass_client is None:
+        try:
+            from openai import AsyncOpenAI
+            _clinepass_client = AsyncOpenAI(
+                api_key=config.clinepass_api_key,
+                base_url=config.clinepass_base_url,
+            )
+            logger.info("ClinePass async client initialized (base_url=%s)", config.clinepass_base_url)
+        except ImportError:
+            logger.error("openai not installed. Install: pip install openai")
+        except Exception as e:
+            logger.error("Failed to initialize ClinePass client: %s", e)
+    return _clinepass_client
 
 
 # ── Analysis prompt (Khmer output) ───────────────────────────────────────
@@ -115,17 +134,28 @@ class Summarizer:
 
         # Determine which providers to try based on available keys
         providers_to_try = [self.provider]
-        fallback = "deepseek" if self.provider == "gemini" else "gemini"
         
-        if self.provider == "gemini" and config.deepseek_api_key:
-            providers_to_try.append(fallback)
-        elif self.provider == "deepseek" and config.gemini_api_key:
-            providers_to_try.append(fallback)
+        if self.provider == "clinepass":
+            fallback_order = ["deepseek", "gemini"]
+        elif self.provider == "deepseek":
+            fallback_order = ["clinepass", "gemini"]
+        else:
+            fallback_order = ["deepseek", "clinepass"]
+            
+        for p in fallback_order:
+            if p == "gemini" and config.gemini_api_key:
+                providers_to_try.append(p)
+            elif p == "deepseek" and config.deepseek_api_key:
+                providers_to_try.append(p)
+            elif p == "clinepass" and config.clinepass_api_key:
+                providers_to_try.append(p)
 
         for current_provider in providers_to_try:
             for attempt in range(self.max_retries):
                 try:
-                    if current_provider == "deepseek":
+                    if current_provider == "clinepass":
+                        raw_text = await self._call_clinepass(prompt)
+                    elif current_provider == "deepseek":
                         raw_text = await self._call_deepseek(prompt)
                     else:
                         raw_text = await self._call_gemini(prompt)
@@ -139,8 +169,14 @@ class Summarizer:
                                    attempt + 1, current_provider)
 
                 except Exception as e:
+                    error_msg = str(e).lower()
                     logger.error("%s API error (attempt %d/%d): %s",
                                  current_provider.title(), attempt + 1, self.max_retries, e)
+                    
+                    # Fast-fail for unrecoverable errors to avoid unnecessary delays
+                    if any(code in error_msg for code in ["400", "401", "403", "404", "invalid_request", "authentication"]):
+                        logger.warning("Unrecoverable error detected, skipping retries for %s", current_provider)
+                        break
 
                 if attempt < self.max_retries - 1:
                     wait = 2 ** (attempt + 1)
@@ -150,7 +186,8 @@ class Summarizer:
             if len(providers_to_try) > 1 and current_provider == providers_to_try[0]:
                 logger.warning("Provider %s failed, auto-switching to %s", 
                                current_provider, providers_to_try[1])
-                self.provider = providers_to_try[1]
+                # Fallback to the next provider is handled by the providers_to_try loop;
+                # keep self.provider unchanged so transient failures don't persist.
 
         logger.warning("LLM analysis failed for all providers, using fallback for: %s", title[:60])
         return self._fallback_analysis(title, content)
@@ -191,6 +228,30 @@ class Summarizer:
             temperature=0.3,
             max_tokens=2000,
             response_format={"type": "json_object"},
+        )
+        return response.choices[0].message.content
+
+    async def _call_clinepass(self, prompt: str) -> Optional[str]:
+        """Call ClinePass API (OpenAI-compatible) asynchronously."""
+        client = _get_clinepass_client()
+        if client is None:
+            return None
+
+        response = await client.chat.completions.create(
+            model=config.clinepass_model,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a professional Cambodian financial journalist. "
+                        "Always write summaries and titles in native Khmer language (ភាសាខ្មែរ). "
+                        "Return only valid JSON."
+                    ),
+                },
+                {"role": "user", "content": prompt},
+            ],
+            temperature=0.3,
+            max_tokens=2000,
         )
         return response.choices[0].message.content
 

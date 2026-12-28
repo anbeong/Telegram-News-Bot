@@ -21,7 +21,7 @@ class Config:
     telegram_channel_id: str = ""
 
     # ── LLM Provider ─────────────────────────────────────────────────────
-    llm_provider: str = "gemini"  # "gemini" or "deepseek"
+    llm_provider: str = "clinepass"  # "gemini", "deepseek", or "clinepass"
 
     # ── Google Gemini ─────────────────────────────────────────────────────
     gemini_api_key: str = ""
@@ -31,6 +31,11 @@ class Config:
     deepseek_api_key: str = ""
     deepseek_model: str = "deepseek-chat"
     deepseek_base_url: str = "https://api.deepseek.com"
+
+    # ── ClinePass ─────────────────────────────────────────────────────────
+    clinepass_api_key: str = ""
+    clinepass_model: str = "deepseek/deepseek-chat-v3.1"
+    clinepass_base_url: str = "https://api.cline.bot/api/v1"
 
     # ── Finnhub (optional) ────────────────────────────────────────────────
     finnhub_api_key: str = ""
@@ -52,6 +57,12 @@ class Config:
     # ── Database ──────────────────────────────────────────────────────────
     db_path: str = "news_bot.db"
     article_retention_days: int = 7
+
+    # ── Source & Broadcast Controls ───────────────────────────────────────
+    enable_sosovalue: bool = True
+    sosovalue_headless: bool = True
+    channel_broadcast_limit: int = 2
+    channel_cooldown_minutes: int = 5
 
     # ── Defaults ──────────────────────────────────────────────────────────
     default_rss_feeds: List[str] = field(default_factory=lambda: [
@@ -86,6 +97,11 @@ class Config:
         self.deepseek_model = os.getenv("DEEPSEEK_MODEL", self.deepseek_model)
         self.deepseek_base_url = os.getenv("DEEPSEEK_BASE_URL", self.deepseek_base_url)
 
+        # ClinePass
+        self.clinepass_api_key = os.getenv("CLINEPASS_API_KEY", self.clinepass_api_key)
+        self.clinepass_model = os.getenv("CLINEPASS_MODEL", self.clinepass_model)
+        self.clinepass_base_url = os.getenv("CLINEPASS_BASE_URL", self.clinepass_base_url)
+
         # Finnhub
         self.finnhub_api_key = os.getenv("FINNHUB_API_KEY", self.finnhub_api_key)
 
@@ -111,11 +127,19 @@ class Config:
         self.db_path = os.getenv("DB_PATH", self.db_path)
         self.article_retention_days = int(os.getenv("ARTICLE_RETENTION_DAYS", self.article_retention_days))
 
+        # Source & Broadcast Controls
+        self.enable_sosovalue = os.getenv("ENABLE_SOSOVALUE", str(self.enable_sosovalue)).lower() in ("true", "1", "yes")
+        self.sosovalue_headless = os.getenv("SOSOVALUE_HEADLESS", str(self.sosovalue_headless)).lower() in ("true", "1", "yes")
+        self.channel_broadcast_limit = int(os.getenv("CHANNEL_BROADCAST_LIMIT", self.channel_broadcast_limit))
+        self.channel_cooldown_minutes = int(os.getenv("CHANNEL_COOLDOWN_MINUTES", self.channel_cooldown_minutes))
+
     @property
     def active_llm_key(self) -> str:
         """Get the API key for the active LLM provider."""
         if self.llm_provider == "deepseek":
             return self.deepseek_api_key
+        elif self.llm_provider == "clinepass":
+            return self.clinepass_api_key
         return self.gemini_api_key
 
     def validate(self) -> List[str]:
@@ -125,10 +149,16 @@ class Config:
             errors.append("TELEGRAM_BOT_TOKEN is required")
 
         # Validate active LLM provider
-        if self.llm_provider == "deepseek":
+        valid_providers = {"gemini", "deepseek", "clinepass"}
+        if self.llm_provider not in valid_providers:
+            errors.append(f"Invalid LLM_PROVIDER '{self.llm_provider}'. Choose one of: {', '.join(sorted(valid_providers))}")
+        elif self.llm_provider == "deepseek":
             if not self.deepseek_api_key:
                 errors.append("DEEPSEEK_API_KEY is required when LLM_PROVIDER=deepseek")
-        else:
+        elif self.llm_provider == "clinepass":
+            if not self.clinepass_api_key:
+                errors.append("CLINEPASS_API_KEY is required when LLM_PROVIDER=clinepass")
+        elif self.llm_provider == "gemini":
             if not self.gemini_api_key:
                 errors.append("GEMINI_API_KEY is required when LLM_PROVIDER=gemini")
 

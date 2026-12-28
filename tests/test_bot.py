@@ -3,9 +3,12 @@ import asyncio
 import numpy as np
 from datetime import datetime, timezone
 
-from composer.deduplicator import normalize_title, hash_title, cosine_similarity, Deduplicator
+from composer.deduplicator import normalize_title, hash_title, cosine_similarity, token_similarity, Deduplicator
 from composer.sentiment import format_sentiment, SentimentAnalyzer
-from publisher.formatter import MessageFormatter
+from composer.technical_analyst import TechnicalAnalyst
+from publisher.formatter import MessageFormatter, _escape_html
+from publisher.sender import Sender
+from journalist.market_fetcher import MarketFetcher
 from database import Database
 from journalist.base_fetcher import Article
 
@@ -28,6 +31,15 @@ class TestDeduplicator(unittest.TestCase):
         self.assertAlmostEqual(cosine_similarity(v1, v2), 1.0)
         self.assertAlmostEqual(cosine_similarity(v1, v3), 0.0)
 
+    def test_token_similarity(self):
+        t1 = "Bitcoin net outflows surge to $5.8B as withdrawals resume after hack"
+        t2 = "Binance net outflows surge to $5.8B as withdrawals resume after hack"
+        sim = token_similarity(t1, t2)
+        self.assertGreater(sim, 0.70)
+
+        t3 = "Gold prices hold steady amid Fed rate pause"
+        self.assertLess(token_similarity(t1, t3), 0.20)
+
     def test_deduplicate_batch_local(self):
         art1 = Article(title="Bitcoin surges", url="https://example.com/1", source="Source", content="Content")
         art2 = Article(title="Bitcoin surges", url="https://example.com/2", source="Source", content="Content")
@@ -36,10 +48,6 @@ class TestDeduplicator(unittest.TestCase):
         
         batch = [art1, art2, art3, art4]
         unique = Deduplicator.deduplicate_batch_local(batch)
-        # Should filter:
-        # art2 has duplicate title to art1
-        # art3 has duplicate URL to art1
-        # Only art1 and art4 should remain
         self.assertEqual(len(unique), 2)
         self.assertEqual(unique[0].title, "Bitcoin surges")
         self.assertEqual(unique[1].title, "Ethereum drops")
@@ -54,13 +62,14 @@ class TestMessageFormatter(unittest.TestCase):
             "sentiment": "Bullish",
             "sentiment_score": 0.95,
             "source": "CoinDesk",
-            "url": "https://example.com/btc",
+            "url": "https://example.com/btc?utm_source=rss&utm_medium=feed",
             "key_assets": ["BTC", "ETH"]
         }
         formatted = MessageFormatter.format_single_article(article)
         self.assertIn("ប៊ីតខយកើនឡើង", formatted)
         self.assertIn("CoinDesk", formatted)
-        self.assertIn("https://example.com/btc", formatted)
+        # URL should have & escaped to &amp; for Telegram HTML compliance
+        self.assertIn("utm_source=rss&amp;utm_medium=feed", formatted)
         self.assertIn("#BTC", formatted)
         self.assertIn("#ETH", formatted)
 
@@ -73,7 +82,7 @@ class TestMessageFormatter(unittest.TestCase):
                 "sentiment": "Bullish",
                 "sentiment_score": 0.95,
                 "source": "CoinDesk",
-                "url": "https://example.com/btc",
+                "url": "https://example.com/btc?a=1&b=2",
                 "key_assets": ["BTC"]
             },
             {
@@ -91,6 +100,7 @@ class TestMessageFormatter(unittest.TestCase):
         self.assertIn("ព្រឹក", formatted)
         self.assertIn("ប៊ីតខយកើនឡើង", formatted)
         self.assertIn("ដុល្លារធ្លាក់ចុះ", formatted)
+        self.assertIn("a=1&amp;b=2", formatted)
 
 
 class TestSentiment(unittest.TestCase):
@@ -98,6 +108,61 @@ class TestSentiment(unittest.TestCase):
         self.assertEqual(format_sentiment("Bullish", 0.95), "🟢 កើនឡើង (0.95)")
         self.assertEqual(format_sentiment("Bearish", 0.8), "🔴 ធ្លាក់ចុះ (0.80)")
         self.assertEqual(format_sentiment("Neutral"), "⚪ អព្យាក្រឹត")
+
+
+class TestTechnicalAnalyst(unittest.TestCase):
+    def test_parse_response_bias_normalization(self):
+        raw_json_bullish = '{"pair": "BTCUSDT", "bias": "bullish (Long)", "entry": "90000", "stop_loss": "89000", "take_profit": "92000"}'
+        parsed = TechnicalAnalyst._parse_response(raw_json_bullish)
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["bias"], "Bullish")
+
+        raw_json_neutral = '{"pair": "ETHUSDT", "bias": "neutral wait and see", "entry": "N/A", "stop_loss": "N/A", "take_profit": "N/A"}'
+        parsed = TechnicalAnalyst._parse_response(raw_json_neutral)
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["bias"], "Neutral")
+
+        raw_json_bearish = '{"pair": "XAUUSD", "bias": "SHORT", "entry": "2600", "stop_loss": "2620", "take_profit": "2550"}'
+        parsed = TechnicalAnalyst._parse_response(raw_json_bearish)
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["bias"], "Bearish")
+
+
+class TestMarketFetcher(unittest.TestCase):
+    def test_symbol_normalization(self):
+        fetcher = MarketFetcher()
+        self.assertEqual(fetcher.SYMBOL_MAP.get("BTC"), "BTC-USD")
+        self.assertEqual(fetcher.SYMBOL_MAP.get("BTCUSDT"), "BTC-USD")
+        self.assertEqual(fetcher.SYMBOL_MAP.get("GOLD"), "GC=F")
+        self.assertEqual(fetcher.SYMBOL_MAP.get("XAUUSD"), "GC=F")
+        self.assertEqual(fetcher.SYMBOL_MAP.get("EURUSD"), "EURUSD=X")
+
+
+class TestCategoryDetection(unittest.TestCase):
+    def test_detect_category(self):
+        art_crypto = {"source": "CoinDesk", "title": "Bitcoin surges"}
+        self.assertEqual(Sender._detect_category(art_crypto), "crypto")
+
+        art_forex = {"source": "Finnhub/forex (Forex)", "title": "EUR/USD jumps"}
+        self.assertEqual(Sender._detect_category(art_forex), "forex")
+
+        art_merger = {"source": "Finnhub/merger (M&A)", "title": "Company A acquires Company B"}
+        self.assertEqual(Sender._detect_category(art_merger), "merger")
+
+    def test_filter_by_categories(self):
+        articles = [
+            {"source": "CoinDesk", "title": "Crypto 1"},
+            {"source": "Finnhub/forex (Forex)", "title": "Forex 1"},
+            {"source": "Finnhub/merger (M&A)", "title": "Merger 1"}
+        ]
+        # User wants only crypto
+        crypto_only = Sender._filter_by_categories(articles, {"crypto"})
+        self.assertEqual(len(crypto_only), 1)
+        self.assertEqual(crypto_only[0]["title"], "Crypto 1")
+
+        # User wants forex and merger
+        forex_and_merger = Sender._filter_by_categories(articles, {"forex", "merger"})
+        self.assertEqual(len(forex_and_merger), 2)
 
 
 class TestDatabaseOperations(unittest.IsolatedAsyncioTestCase):
@@ -133,6 +198,7 @@ class TestDatabaseOperations(unittest.IsolatedAsyncioTestCase):
             "sentiment": "Neutral",
             "sentiment_score": 0.5,
             "title_hash": "hash123",
+            "key_assets": ["BTC", "ETH"],
             "published_at": datetime.now(timezone.utc).isoformat()
         }
         art_id = await self.test_db.insert_article(article_data)
@@ -146,6 +212,7 @@ class TestDatabaseOperations(unittest.IsolatedAsyncioTestCase):
         recent = await self.test_db.get_recent_articles(hours=1, limit=5)
         self.assertEqual(len(recent), 1)
         self.assertEqual(recent[0]["title"], "Crypto regulation")
+        self.assertEqual(recent[0]["key_assets"], ["BTC", "ETH"])
 
 if __name__ == "__main__":
     unittest.main()

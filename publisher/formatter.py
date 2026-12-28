@@ -36,7 +36,7 @@ class MessageFormatter:
         score = article.get("sentiment_score", 0.5)
         impact = article.get("impact", "Medium")
         source = _escape_html(article.get("source", "មិនស្គាល់"))
-        url = article.get("url", "#")
+        url = _escape_html(article.get("url", "#"))
         key_assets = article.get("key_assets", [])
 
         # Build sentiment display (Khmer)
@@ -138,7 +138,7 @@ class MessageFormatter:
 
             sentiment = article.get("sentiment", "Neutral")
             score = article.get("sentiment_score", 0.5)
-            url = article.get("url", "#")
+            url = _escape_html(article.get("url", "#"))
             summary = _escape_html(article.get("summary", ""))
 
             # Truncate summary for digest
@@ -194,7 +194,7 @@ class MessageFormatter:
 
             sentiment = article.get("sentiment", "Neutral")
             score = article.get("sentiment_score", 0.5)
-            url = article.get("url", "#")
+            url = _escape_html(article.get("url", "#"))
             source = _escape_html(article.get("source", "មិនស្គាល់"))
 
             summary = _escape_html(article.get("summary", ""))

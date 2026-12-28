@@ -8,7 +8,7 @@ from typing import Dict, List
 
 from telegram import Bot
 from telegram.constants import ParseMode
-from telegram.error import Forbidden, RetryAfter, TimedOut
+from telegram.error import BadRequest, Forbidden, RetryAfter, TimedOut
 
 from database import db
 from publisher.formatter import MessageFormatter
@@ -52,7 +52,7 @@ class Sender:
                                 digest_type: str = "Morning"):
         """
         Send a digest to all active subscribers.
-        Respects each user's category preferences and digest schedule.
+        Respects each user's category preferences, keywords, and digest schedule.
         """
         users = await db.get_active_users()
         sent_count = 0
@@ -72,9 +72,21 @@ class Sender:
 
             # Filter articles by user's category preferences
             user_categories = set(
-                cat.strip() for cat in user.get("categories", "crypto,forex").split(",")
+                cat.strip() for cat in user.get("categories", "crypto,forex").split(",") if cat.strip()
             )
             filtered = self._filter_by_categories(articles, user_categories)
+
+            # If user has keyword preferences, prioritize matching articles
+            user_keywords_raw = user.get("keywords", "")
+            if user_keywords_raw:
+                keywords = [k.strip().lower() for k in user_keywords_raw.split(",") if k.strip()]
+                if keywords:
+                    matching = [
+                        a for a in filtered
+                        if any(k in (a.get("title", "") + " " + (a.get("summary") or "")).lower() for k in keywords)
+                    ]
+                    if matching:
+                        filtered = matching
 
             if not filtered:
                 continue
@@ -126,11 +138,12 @@ class Sender:
     async def _send_message(self, chat_id: int | str, text: str,
                              max_retries: int = 3) -> bool:
         """
-        Send an HTML message to a chat or channel with retry logic.
+        Send an HTML message to a chat or channel with retry logic and fallback.
 
         Returns True if sent successfully, False otherwise.
         """
         import asyncio
+        import re
 
         for attempt in range(max_retries):
             try:
@@ -147,6 +160,24 @@ class Sender:
                 logger.info("Chat %s blocked bot, deactivating", chat_id)
                 if isinstance(chat_id, int):
                     await db.deactivate_user(chat_id)
+                return False
+
+            except BadRequest as e:
+                # Malformed HTML entity — retry once as plain text
+                if "can't parse entities" in str(e).lower():
+                    logger.warning("HTML parsing error on chat %s: %s. Falling back to plain text...", chat_id, e)
+                    plain_text = re.sub(r"<[^>]+>", "", text)
+                    try:
+                        await self.bot.send_message(
+                            chat_id=chat_id,
+                            text=plain_text,
+                            disable_web_page_preview=True,
+                        )
+                        return True
+                    except Exception as ex:
+                        logger.error("Fallback send failed for %s: %s", chat_id, ex)
+                        return False
+                logger.error("BadRequest sending to %s: %s", chat_id, e)
                 return False
 
             except RetryAfter as e:
@@ -168,7 +199,23 @@ class Sender:
         return False
 
     @staticmethod
-    def _filter_by_categories(articles: List[dict],
+    def _detect_category(article: dict) -> str:
+        """Infer the category of an article from source, title, and assets."""
+        source = article.get("source", "").lower()
+        if "(forex)" in source or "forexlive" in source:
+            return "forex"
+        if "(m&a)" in source or "merger" in source:
+            return "merger"
+        if "(crypto)" in source or any(s in source for s in ["coindesk", "cointelegraph", "cryptoslate", "bitcoin", "the block", "sosovalue"]):
+            return "crypto"
+
+        assets = [str(a).lower() for a in article.get("key_assets", [])]
+        if any("/" in a or "usd" in a or "eur" in a or "jpy" in a or "gbp" in a for a in assets):
+            return "forex"
+        return "crypto"
+
+    @classmethod
+    def _filter_by_categories(cls, articles: List[dict],
                                user_categories: set) -> List[dict]:
         """Filter articles by user's subscribed categories."""
         if not user_categories:
@@ -176,14 +223,8 @@ class Sender:
 
         filtered = []
         for article in articles:
-            source = article.get("source", "").lower()
-            # Simple heuristic: match category keywords in source
-            if any(cat in source for cat in user_categories):
-                filtered.append(article)
-                continue
-            # If source doesn't match, include crypto articles by default
-            # since RSS feeds are primarily crypto
-            if "crypto" in user_categories:
+            cat = cls._detect_category(article)
+            if cat in user_categories:
                 filtered.append(article)
 
         return filtered

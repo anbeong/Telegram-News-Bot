@@ -183,8 +183,29 @@ class Database:
         )
         return await cursor.fetchone() is not None
 
+    @staticmethod
+    def _parse_article_row(row) -> Dict[str, Any]:
+        """Convert a database row into an article dict with parsed key_assets."""
+        d = dict(row)
+        if "key_assets" in d and d["key_assets"]:
+            if isinstance(d["key_assets"], str):
+                d["key_assets"] = [x.strip() for x in d["key_assets"].split(",") if x.strip()]
+            elif not isinstance(d["key_assets"], list):
+                d["key_assets"] = []
+        else:
+            d["key_assets"] = []
+        return d
+
     async def insert_article(self, article_data: Dict[str, Any]) -> Optional[int]:
         """Insert a new article. Returns the article ID or None if duplicate."""
+        assets_input = article_data.get("key_assets", [])
+        if isinstance(assets_input, list):
+            assets_str = ",".join(str(x).strip() for x in assets_input if str(x).strip())
+        elif isinstance(assets_input, str):
+            assets_str = assets_input.strip()
+        else:
+            assets_str = ""
+
         async with self._lock:
             try:
                 cursor = await self._db.execute(
@@ -206,7 +227,7 @@ class Database:
                         article_data.get("embedding"),
                         article_data.get("published_at"),
                         article_data.get("khmer_title", ""),
-                        ",".join(article_data.get("key_assets", [])) if isinstance(article_data.get("key_assets"), list) else "",
+                        assets_str,
                     ),
                 )
                 await self._db.commit()
@@ -242,16 +263,7 @@ class Database:
             (since, limit),
         )
         rows = await cursor.fetchall()
-        
-        results = []
-        for row in rows:
-            d = dict(row)
-            if "key_assets" in d and d["key_assets"]:
-                d["key_assets"] = [x.strip() for x in d["key_assets"].split(",") if x.strip()]
-            else:
-                d["key_assets"] = []
-            results.append(d)
-        return results
+        return [self._parse_article_row(row) for row in rows]
 
     async def get_recent_embeddings(self, hours: int = 48) -> List[Tuple[int, bytes]]:
         """Get embeddings of recent articles for semantic dedup."""
@@ -276,15 +288,7 @@ class Database:
             (pattern, pattern, limit),
         )
         rows = await cursor.fetchall()
-        results = []
-        for row in rows:
-            d = dict(row)
-            if "key_assets" in d and d["key_assets"]:
-                d["key_assets"] = [x.strip() for x in d["key_assets"].split(",") if x.strip()]
-            else:
-                d["key_assets"] = []
-            results.append(d)
-        return results
+        return [self._parse_article_row(row) for row in rows]
 
     # ── Push History ──────────────────────────────────────────────────────
 
@@ -319,15 +323,7 @@ class Database:
             (chat_id, limit),
         )
         rows = await cursor.fetchall()
-        results = []
-        for row in rows:
-            d = dict(row)
-            if "key_assets" in d and d["key_assets"]:
-                d["key_assets"] = [x.strip() for x in d["key_assets"].split(",") if x.strip()]
-            else:
-                d["key_assets"] = []
-            results.append(d)
-        return results
+        return [self._parse_article_row(row) for row in rows]
 
     # ── Maintenance ───────────────────────────────────────────────────────
 

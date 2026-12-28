@@ -136,7 +136,14 @@ The following variables can be configured in your `.env` file:
 | `DEEPSEEK_API_KEY` | *Required if provider=deepseek* | DeepSeek API key |
 | `DEEPSEEK_MODEL` | `deepseek-chat` | DeepSeek model name |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | DeepSeek API base URL |
+| `CLINEPASS_API_KEY` | *Required if provider=clinepass* | ClinePass API key |
+| `CLINEPASS_MODEL` | `deepseek/deepseek-chat-v3.1` | ClinePass model name |
+| `CLINEPASS_BASE_URL` | `https://api.cline.bot/api/v1` | ClinePass API base URL |
 | `FINNHUB_API_KEY` | *Optional* | Finnhub API token |
+| `ENABLE_SOSOVALUE` | `true` | Enable/disable Playwright scraper for SoSoValue |
+| `SOSOVALUE_HEADLESS` | `true` | Run SoSoValue Playwright scraper in headless mode |
+| `CHANNEL_BROADCAST_LIMIT` | `2` | Max high-impact articles broadcasted to channel per run |
+| `CHANNEL_COOLDOWN_MINUTES` | `5` | Minimum cooldown minutes between channel broadcasts |
 | `RSS_FEEDS` | *(7 Default Feeds)* | Comma-separated list of RSS feed URLs |
 | `MORNING_DIGEST_HOUR` | `9` | Morning digest trigger hour (UTC) |
 | `EVENING_DIGEST_HOUR` | `21` | Evening digest trigger hour (UTC) |

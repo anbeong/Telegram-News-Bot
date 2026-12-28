@@ -14,14 +14,44 @@ class MarketFetcher:
     
     # Map from user-friendly symbols to yfinance symbols
     SYMBOL_MAP = {
-        "XAUUSD": "GC=F", # Gold Futures
+        # Commodities
+        "XAUUSD": "GC=F",
+        "XAU": "GC=F",
+        "GOLD": "GC=F",
+        "OIL": "CL=F",
+        "WTI": "CL=F",
+        "SILVER": "SI=F",
+        "XAGUSD": "SI=F",
+        # Crypto
+        "BTC": "BTC-USD",
+        "BTCUSD": "BTC-USD",
         "BTCUSDT": "BTC-USD",
+        "ETH": "ETH-USD",
+        "ETHUSD": "ETH-USD",
         "ETHUSDT": "ETH-USD",
+        "BNB": "BNB-USD",
         "BNBUSDT": "BNB-USD",
+        "SOL": "SOL-USD",
+        "SOLUSDT": "SOL-USD",
+        "XRP": "XRP-USD",
+        "XRPUSDT": "XRP-USD",
+        "DOGE": "DOGE-USD",
+        "DOGEUSDT": "DOGE-USD",
+        "ADA": "ADA-USD",
+        "ADAUSDT": "ADA-USD",
+        # Forex
         "EURUSD": "EURUSD=X",
         "GBPUSD": "GBPUSD=X",
-        "SOLUSDT": "SOL-USD",
-        "XRPUSDT": "XRP-USD"
+        "USDJPY": "JPY=X",
+        "AUDUSD": "AUDUSD=X",
+        "USDCAD": "CAD=X",
+        "USDCHF": "CHF=X",
+        "NZDUSD": "NZDUSD=X",
+        # Indices
+        "SPX": "^GSPC",
+        "SP500": "^GSPC",
+        "NAS100": "^IXIC",
+        "NDX": "^IXIC",
     }
 
     async def fetch_candles(self, symbol: str, interval: str = "15m", period: str = "5d") -> str:
@@ -29,7 +59,8 @@ class MarketFetcher:
         Fetch recent OHLCV data for a given symbol.
         Returns a formatted CSV string of the data for LLM analysis.
         """
-        yf_symbol = self.SYMBOL_MAP.get(symbol.upper(), symbol.upper())
+        cleaned = symbol.strip().upper().replace("/", "").replace("-", "")
+        yf_symbol = self.SYMBOL_MAP.get(cleaned, symbol.upper())
         logger.info(f"Fetching market data for {symbol} ({yf_symbol}) - {interval}")
         
         try:
