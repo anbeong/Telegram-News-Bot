@@ -78,6 +78,29 @@ def _impact_below_minimum(impact: str) -> bool:
     return impact_value < min_value
 
 
+_MARKET_KEYWORDS = (
+    "bitcoin", "btc", "ethereum", "eth", "crypto", "solana", "sol", "xrp", "bnb",
+    "stablecoin", "usdt", "usdc", "defi", "blockchain", "binance", "coinbase", "etf",
+    "sec", "cftc", "token", "altcoin", "mining", "wallet", "hack", "exploit",
+    "forex", "usd", "eur", "gbp", "jpy", "aud", "cad", "chf", "dollar", "euro", "yen",
+    "gold", "xau", "silver", "xag", "oil", "wti", "brent", "commodity",
+    "fed", "federal reserve", "fomc", "ecb", "boj", "boe", "interest rate", "rate cut",
+    "rate hike", "inflation", "cpi", "ppi", "nfp", "payroll", "gdp", "treasury",
+    "yield", "tariff", "sanction", "recession", "central bank", "bank of", "macro",
+    "nasdaq", "s&p", "sp500", "dow", "stock", "nyse",
+)
+
+
+def _is_relevant_market_news(title: str, content: str, source: str = "") -> bool:
+    """Fast local pre-filter to skip clearly irrelevant articles before spending LLM tokens."""
+    src = (source or "").lower()
+    # Dedicated crypto/forex RSS feeds are always relevant
+    if any(s in src for s in ("coindesk", "cointelegraph", "cryptoslate", "bitcoin", "the block", "forexlive", "kitco", "sosovalue", "forex", "crypto")):
+        return True
+    text = f"{title} {content}".lower()
+    return any(kw in text for kw in _MARKET_KEYWORDS)
+
+
 def _get_pipeline_lock():
     global _pipeline_lock
     if _pipeline_lock is None:
@@ -179,11 +202,34 @@ async def run_news_pipeline(context: ContextTypes.DEFAULT_TYPE = None):
             async def process_article(article):
                 async with sem:
                     try:
+                        # Free local pre-filter: skip irrelevant M&A/PR news before calling LLM
+                        if not _is_relevant_market_news(article.title, article.content, article.source):
+                            logger.info("Pre-filtered irrelevant article (0 tokens): %s", article.title[:50])
+                            skipped_data = article.to_dict()
+                            skipped_data["summary"] = None
+                            skipped_data["khmer_title"] = ""
+                            skipped_data["sentiment"] = "Neutral"
+                            skipped_data["sentiment_score"] = 0.5
+                            skipped_data["impact"] = "Low"
+                            skipped_data["key_assets"] = []
+                            await db.insert_article(skipped_data)
+                            return None
+
                         result = await summarizer.analyze(article.title, article.content)
                         impact = result.get("impact", "Medium")
                         
                         if _impact_below_minimum(impact):
                             logger.info("Skipping %s-impact article: %s", impact, article.title[:50])
+                            # Record the article as processed (without summary) so future runs
+                            # skip it at dedup instead of paying LLM tokens to re-classify it.
+                            skipped_data = article.to_dict()
+                            skipped_data["summary"] = None
+                            skipped_data["khmer_title"] = ""
+                            skipped_data["sentiment"] = result.get("sentiment", "Neutral")
+                            skipped_data["sentiment_score"] = result.get("sentiment_score", 0.5)
+                            skipped_data["impact"] = impact
+                            skipped_data["key_assets"] = result.get("key_assets", [])
+                            await db.insert_article(skipped_data)
                             return None
 
                         article.summary = result["summary"]
@@ -270,11 +316,14 @@ _last_scalp_signals = {}  # symbol -> (bias, timestamp)
 async def periodic_scalping_job(context: ContextTypes.DEFAULT_TYPE):
     """Job: Analyze markets and send high-probability setups."""
     global _last_scalp_signals
-    logger.info("📈 Periodic scalping job triggered")
-    pairs = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "XAUUSD", "EURUSD", "GBPUSD", "SOLUSDT", "XRPUSDT"]
+    if not config.telegram_channel_id:
+        logger.info("Skipping periodic scalping: TELEGRAM_CHANNEL_ID not configured")
+        return
+
+    logger.info("📈 Periodic scalping job triggered (%d pairs)", len(config.scalp_pairs))
     now = datetime.now(timezone.utc)
     
-    for pair in pairs:
+    for pair in config.scalp_pairs:
         try:
             csv_data = await market_fetcher.fetch_candles(pair)
             if csv_data:
@@ -499,10 +548,10 @@ def main():
         name="evening_digest",
     )
 
-    # Periodic scalping signal (every 1 hour)
+    # Periodic scalping signal (configurable hours, default 2h to save tokens)
     job_queue.run_repeating(
         periodic_scalping_job,
-        interval=3600,
+        interval=config.scalp_interval_hours * 3600,
         first=60, # Start 1 minute after boot
         name="periodic_scalping",
     )

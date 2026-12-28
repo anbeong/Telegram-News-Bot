@@ -8,6 +8,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from typing import Optional
 
 from config import config
@@ -19,16 +20,54 @@ logger = logging.getLogger(__name__)
 _gemini_client = None
 _deepseek_client = None
 _clinepass_client = None
+_muse_client = None
+_openrouter_client = None
+_custom_client = None
+
+# Provider circuit breaker: provider -> monotonic timestamp when cooldown expires
+_provider_cooldowns: dict[str, float] = {}
+PROVIDER_COOLDOWN_SECONDS = 1800  # 30 minutes after unrecoverable error (401/402/403/404)
+
+
+def is_unrecoverable_error(error_msg: str) -> bool:
+    """Return True for API errors that should skip retries and trigger a cooldown."""
+    lowered = error_msg.lower()
+    return any(code in lowered for code in [
+        "400", "401", "402", "403", "404",
+        "invalid_request", "authentication",
+        "insufficient_credits", "insufficient_balance",
+    ])
+
+
+def mark_provider_unhealthy(provider: str, cooldown_seconds: int = PROVIDER_COOLDOWN_SECONDS):
+    """Temporarily skip a provider after an unrecoverable error."""
+    _provider_cooldowns[provider] = time.monotonic() + cooldown_seconds
+    logger.warning(
+        "Provider '%s' placed on cooldown for %d min",
+        provider,
+        max(1, cooldown_seconds // 60),
+    )
+
+
+def clear_provider_cooldowns():
+    """Clear all provider cooldowns (useful for tests or manual recovery)."""
+    _provider_cooldowns.clear()
 
 
 def _get_gemini_client():
-    """Lazy-load the Google GenAI client."""
+    """Lazy-load the Google GenAI client (with optional custom gateway base URL)."""
     global _gemini_client
     if _gemini_client is None:
         try:
             from google import genai
-            _gemini_client = genai.Client(api_key=config.gemini_api_key)
-            logger.info("Gemini client initialized")
+            kwargs = {"api_key": config.gemini_api_key}
+            if config.gemini_base_url:
+                kwargs["http_options"] = {"base_url": config.gemini_base_url}
+            _gemini_client = genai.Client(**kwargs)
+            logger.info(
+                "Gemini client initialized%s",
+                f" (base_url={config.gemini_base_url})" if config.gemini_base_url else "",
+            )
         except ImportError:
             logger.error("google-genai not installed. Install: pip install google-genai")
         except Exception as e:
@@ -70,6 +109,132 @@ def _get_clinepass_client():
         except Exception as e:
             logger.error("Failed to initialize ClinePass client: %s", e)
     return _clinepass_client
+
+
+def _get_muse_client():
+    """Lazy-load the Muse AI (OpenAI-compatible) async client."""
+    global _muse_client
+    if _muse_client is None:
+        try:
+            from openai import AsyncOpenAI
+            _muse_client = AsyncOpenAI(
+                api_key=config.muse_api_key,
+                base_url=config.muse_base_url,
+            )
+            logger.info("Muse AI async client initialized (base_url=%s)", config.muse_base_url)
+        except ImportError:
+            logger.error("openai not installed. Install: pip install openai")
+        except Exception as e:
+            logger.error("Failed to initialize Muse AI client: %s", e)
+    return _muse_client
+
+
+def _get_openrouter_client():
+    """Lazy-load the OpenRouter (OpenAI-compatible) async client."""
+    global _openrouter_client
+    if _openrouter_client is None:
+        try:
+            from openai import AsyncOpenAI
+            _openrouter_client = AsyncOpenAI(
+                api_key=config.openrouter_api_key,
+                base_url=config.openrouter_base_url,
+            )
+            logger.info("OpenRouter async client initialized (base_url=%s)", config.openrouter_base_url)
+        except ImportError:
+            logger.error("openai not installed. Install: pip install openai")
+        except Exception as e:
+            logger.error("Failed to initialize OpenRouter client: %s", e)
+    return _openrouter_client
+
+
+def _get_custom_client():
+    """Lazy-load the custom OpenAI-compatible gateway async client."""
+    global _custom_client
+    if _custom_client is None:
+        try:
+            from openai import AsyncOpenAI
+            _custom_client = AsyncOpenAI(
+                api_key=config.custom_api_key,
+                base_url=config.custom_base_url,
+            )
+            logger.info("Custom gateway async client initialized (base_url=%s)", config.custom_base_url)
+        except ImportError:
+            logger.error("openai not installed. Install: pip install openai")
+        except Exception as e:
+            logger.error("Failed to initialize custom gateway client: %s", e)
+    return _custom_client
+
+
+def get_providers_to_try(primary: str) -> list[str]:
+    """Return ordered list of configured, healthy LLM providers starting with primary."""
+    all_providers = ["deepseek", "muse", "openrouter", "custom", "gemini", "clinepass"]
+    providers = [primary]
+
+    def _is_configured(p: str) -> bool:
+        if p == "gemini":
+            return bool(config.gemini_api_key)
+        if p == "deepseek":
+            return bool(config.deepseek_api_key)
+        if p == "clinepass":
+            return bool(config.clinepass_api_key)
+        if p == "muse":
+            return bool(config.muse_api_key)
+        if p == "openrouter":
+            return bool(config.openrouter_api_key)
+        if p == "custom":
+            return bool(config.custom_api_key and config.custom_base_url and config.custom_model)
+        return False
+
+    for p in all_providers:
+        if p != primary and _is_configured(p):
+            providers.append(p)
+
+    now = time.monotonic()
+    healthy = [p for p in providers if _provider_cooldowns.get(p, 0.0) <= now]
+    # If every configured provider is on cooldown, fall back to trying them all
+    return healthy if healthy else providers
+
+
+async def call_openai_compatible(
+    provider: str,
+    system_prompt: str,
+    user_prompt: str,
+    temperature: float = 0.3,
+    max_tokens: int = 2000,
+    json_mode: bool = False,
+) -> Optional[str]:
+    """Shared async caller for all OpenAI-compatible providers and gateways."""
+    provider_map = {
+        "deepseek": (_get_deepseek_client, config.deepseek_model),
+        "clinepass": (_get_clinepass_client, config.clinepass_model),
+        "muse": (_get_muse_client, config.muse_model),
+        "openrouter": (_get_openrouter_client, config.openrouter_model),
+        "custom": (_get_custom_client, config.custom_model),
+    }
+    entry = provider_map.get(provider)
+    if not entry:
+        return None
+    client_getter, model = entry
+    client = client_getter()
+    if client is None:
+        return None
+
+    kwargs = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+    if json_mode:
+        kwargs["response_format"] = {"type": "json_object"}
+
+    response = await client.chat.completions.create(**kwargs)
+    if not response or not getattr(response, "choices", None):
+        return None
+    return response.choices[0].message.content
 
 
 # ── Analysis prompt (Khmer output) ───────────────────────────────────────
@@ -129,36 +294,31 @@ class Summarizer:
             min_words=config.summary_min_words,
             max_words=config.summary_max_words,
             title=title,
-            content=content[:4000],
+            content=content[:2000],
         )
 
         # Determine which providers to try based on available keys
-        providers_to_try = [self.provider]
-        
-        if self.provider == "clinepass":
-            fallback_order = ["deepseek", "gemini"]
-        elif self.provider == "deepseek":
-            fallback_order = ["clinepass", "gemini"]
-        else:
-            fallback_order = ["deepseek", "clinepass"]
-            
-        for p in fallback_order:
-            if p == "gemini" and config.gemini_api_key:
-                providers_to_try.append(p)
-            elif p == "deepseek" and config.deepseek_api_key:
-                providers_to_try.append(p)
-            elif p == "clinepass" and config.clinepass_api_key:
-                providers_to_try.append(p)
+        providers_to_try = get_providers_to_try(self.provider)
+        system_prompt = (
+            "You are a professional Cambodian financial journalist. "
+            "Always write summaries and titles in native Khmer language (ភាសាខ្មែរ). "
+            "Return only valid JSON."
+        )
 
         for current_provider in providers_to_try:
             for attempt in range(self.max_retries):
                 try:
-                    if current_provider == "clinepass":
-                        raw_text = await self._call_clinepass(prompt)
-                    elif current_provider == "deepseek":
-                        raw_text = await self._call_deepseek(prompt)
-                    else:
+                    if current_provider == "gemini":
                         raw_text = await self._call_gemini(prompt)
+                    else:
+                        raw_text = await call_openai_compatible(
+                            current_provider,
+                            system_prompt=system_prompt,
+                            user_prompt=prompt,
+                            temperature=0.3,
+                            max_tokens=1000,
+                            json_mode=(current_provider == "deepseek"),
+                        )
 
                     if raw_text:
                         result = self._parse_response(raw_text)
@@ -174,8 +334,9 @@ class Summarizer:
                                  current_provider.title(), attempt + 1, self.max_retries, e)
                     
                     # Fast-fail for unrecoverable errors to avoid unnecessary delays
-                    if any(code in error_msg for code in ["400", "401", "403", "404", "invalid_request", "authentication"]):
+                    if is_unrecoverable_error(error_msg):
                         logger.warning("Unrecoverable error detected, skipping retries for %s", current_provider)
+                        mark_provider_unhealthy(current_provider)
                         break
 
                 if attempt < self.max_retries - 1:
@@ -205,55 +366,6 @@ class Summarizer:
             contents=prompt,
         )
         return response.text
-
-    async def _call_deepseek(self, prompt: str) -> Optional[str]:
-        """Call DeepSeek API (OpenAI-compatible) asynchronously."""
-        client = _get_deepseek_client()
-        if client is None:
-            return None
-
-        response = await client.chat.completions.create(
-            model=config.deepseek_model,
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "You are a professional Cambodian financial journalist. "
-                        "Always write summaries and titles in native Khmer language (ភាសាខ្មែរ). "
-                        "Return only valid JSON."
-                    ),
-                },
-                {"role": "user", "content": prompt},
-            ],
-            temperature=0.3,
-            max_tokens=2000,
-            response_format={"type": "json_object"},
-        )
-        return response.choices[0].message.content
-
-    async def _call_clinepass(self, prompt: str) -> Optional[str]:
-        """Call ClinePass API (OpenAI-compatible) asynchronously."""
-        client = _get_clinepass_client()
-        if client is None:
-            return None
-
-        response = await client.chat.completions.create(
-            model=config.clinepass_model,
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "You are a professional Cambodian financial journalist. "
-                        "Always write summaries and titles in native Khmer language (ភាសាខ្មែរ). "
-                        "Return only valid JSON."
-                    ),
-                },
-                {"role": "user", "content": prompt},
-            ],
-            temperature=0.3,
-            max_tokens=2000,
-        )
-        return response.choices[0].message.content
 
     # ── Response parsing ──────────────────────────────────────────────────
 

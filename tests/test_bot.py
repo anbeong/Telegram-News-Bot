@@ -6,11 +6,18 @@ from datetime import datetime, timezone
 from composer.deduplicator import normalize_title, hash_title, cosine_similarity, token_similarity, Deduplicator
 from composer.sentiment import format_sentiment, SentimentAnalyzer
 from composer.technical_analyst import TechnicalAnalyst
+from composer.summarizer import (
+    clear_provider_cooldowns,
+    get_providers_to_try,
+    is_unrecoverable_error,
+    mark_provider_unhealthy,
+)
 from publisher.formatter import MessageFormatter, _escape_html
 from publisher.sender import Sender
 from journalist.market_fetcher import MarketFetcher
 from database import Database
 from journalist.base_fetcher import Article
+from config import Config
 
 class TestDeduplicator(unittest.TestCase):
     def test_normalize_title(self):
@@ -213,6 +220,111 @@ class TestDatabaseOperations(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(recent), 1)
         self.assertEqual(recent[0]["title"], "Crypto regulation")
         self.assertEqual(recent[0]["key_assets"], ["BTC", "ETH"])
+
+    async def test_low_impact_skipped_article_excluded_from_digest(self):
+        skipped_article = {
+            "title": "Low impact PR",
+            "url": "https://example.com/low-impact",
+            "source": "Finnhub/merger",
+            "content": "Irrelevant deal",
+            "summary": None,
+            "khmer_title": "",
+            "sentiment": "Neutral",
+            "sentiment_score": 0.5,
+            "impact": "Low",
+            "title_hash": "lowhash",
+            "key_assets": [],
+            "published_at": datetime.now(timezone.utc).isoformat(),
+        }
+        await self.test_db.insert_article(skipped_article)
+        # Dedup still detects it so it won't be re-sent to the LLM
+        self.assertTrue(await self.test_db.article_exists(skipped_article["url"]))
+        # Summarized digests exclude it
+        summarized = await self.test_db.get_recent_articles(hours=1, limit=5, summarized_only=True)
+        self.assertEqual(len(summarized), 0)
+
+class TestConfig(unittest.TestCase):
+    def test_muse_provider_validation(self):
+        cfg = Config()
+        cfg.telegram_bot_token = "dummy_token"
+        cfg.llm_provider = "muse"
+        cfg.muse_api_key = ""
+        errors = cfg.validate()
+        self.assertTrue(any("MUSE_API_KEY" in e for e in errors))
+
+        cfg.muse_api_key = "test_muse_key"
+        self.assertEqual(cfg.active_llm_key, "test_muse_key")
+        self.assertEqual(cfg.validate(), [])
+
+    def test_openrouter_provider_validation(self):
+        cfg = Config()
+        cfg.telegram_bot_token = "dummy_token"
+        cfg.llm_provider = "openrouter"
+        cfg.openrouter_api_key = ""
+        self.assertTrue(any("OPENROUTER_API_KEY" in e for e in cfg.validate()))
+
+        cfg.openrouter_api_key = "test_or_key"
+        self.assertEqual(cfg.active_llm_key, "test_or_key")
+        self.assertEqual(cfg.validate(), [])
+
+    def test_custom_gateway_validation(self):
+        cfg = Config()
+        cfg.telegram_bot_token = "dummy_token"
+        cfg.llm_provider = "custom"
+        cfg.custom_api_key = ""
+        cfg.custom_base_url = ""
+        cfg.custom_model = ""
+        errors = cfg.validate()
+        self.assertTrue(any("CUSTOM_API_KEY" in e for e in errors))
+        self.assertTrue(any("CUSTOM_BASE_URL" in e for e in errors))
+        self.assertTrue(any("CUSTOM_MODEL" in e for e in errors))
+
+        cfg.custom_api_key = "test_key"
+        cfg.custom_base_url = "https://gateway.example.com/v1"
+        cfg.custom_model = "gpt-4o-mini"
+        self.assertEqual(cfg.active_llm_key, "test_key")
+        self.assertEqual(cfg.validate(), [])
+
+
+class TestProviderCircuitBreaker(unittest.TestCase):
+    def tearDown(self):
+        clear_provider_cooldowns()
+
+    def test_unrecoverable_error_detection(self):
+        self.assertTrue(is_unrecoverable_error("Error code: 402 - insufficient_balance_error"))
+        self.assertTrue(is_unrecoverable_error("Error code: 401 - invalid api key"))
+        self.assertFalse(is_unrecoverable_error("Error code: 500 - internal server error"))
+
+    def test_cooldown_skips_unhealthy_provider(self):
+        clear_provider_cooldowns()
+        providers_before = get_providers_to_try("deepseek")
+        self.assertEqual(providers_before[0], "deepseek")
+
+        mark_provider_unhealthy("deepseek", cooldown_seconds=60)
+        providers_after = get_providers_to_try("deepseek")
+        if len(providers_before) > 1:
+            self.assertNotIn("deepseek", providers_after)
+
+
+class TestTokenSavingsPreFilter(unittest.TestCase):
+    def test_relevant_vs_irrelevant_news(self):
+        from main import _is_relevant_market_news
+        self.assertFalse(_is_relevant_market_news(
+            "Talon Precision Enters the Pacific Northwest",
+            "Manufacturing acquisition deal announced.",
+            "Finnhub/merger (M&A)",
+        ))
+        self.assertTrue(_is_relevant_market_news(
+            "Barclays boosts BlackRock Bitcoin ETF stake 48%",
+            "Major bank expands holdings.",
+            "Finnhub/merger (M&A)",
+        ))
+        self.assertTrue(_is_relevant_market_news(
+            "Any headline from CoinDesk",
+            "Short text",
+            "CoinDesk",
+        ))
+
 
 if __name__ == "__main__":
     unittest.main()

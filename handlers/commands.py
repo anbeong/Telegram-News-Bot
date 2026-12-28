@@ -8,6 +8,7 @@ from typing import List
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ParseMode
+from telegram.error import BadRequest
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -236,11 +237,15 @@ async def settings_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = fmt.format_settings(user)
     keyboard = _build_settings_keyboard(user)
 
-    await query.edit_message_text(
-        text=message,
-        parse_mode=ParseMode.HTML,
-        reply_markup=keyboard,
-    )
+    try:
+        await query.edit_message_text(
+            text=message,
+            parse_mode=ParseMode.HTML,
+            reply_markup=keyboard,
+        )
+    except BadRequest as e:
+        if "message is not modified" not in str(e).lower():
+            raise
 
 
 # ── Keyboard Builder ─────────────────────────────────────────────────────

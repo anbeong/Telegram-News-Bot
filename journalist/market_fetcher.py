@@ -85,8 +85,8 @@ class MarketFetcher:
             cols_to_keep = [col for col in ['Open', 'High', 'Low', 'Close', 'Volume'] if col in df.columns]
             df = df[cols_to_keep]
             
-            # Keep last 150 candles to provide enough context for ICT analysis without exceeding token limits
-            df = df.tail(150)
+            # Keep last 60 candles (~15h on 15m) to provide ICT context while saving LLM tokens
+            df = df.tail(60)
             
             csv_data = df.to_csv()
             return csv_data
